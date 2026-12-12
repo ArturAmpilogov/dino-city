@@ -80,6 +80,11 @@ def stitch(ways):
     return rings
 
 
+def ccw(pts):
+    """Counter-clockwise in map axes, like building outlines."""
+    return pts if signed_area(pts) > 0 else pts[::-1]
+
+
 def flat(pts):
     return [round(v, 1) for p in pts for v in p]
 
@@ -89,7 +94,34 @@ PINK_TUFF = {31664493, 482593803, 31624091, 31854855, 531981199, 416538093}
 CREAM = {2983284}
 TOWER = 31664493  # Government House carries the clock tower
 
+# Floors and roof height in metres for the ensemble, where OpenStreetMap has
+# no height. Approximate, from photographs; not surveyed.
+KNOWN = {
+    31664493: (5, 26),   # Government House, main block (tower added in city.js)
+    482593803: (5, 24),  # Government House, east wing
+    2983284: (6, 30),    # History Museum and National Gallery, tall storeys
+    31855154: (8, 31),   # Government building No. 3
+    31854855: (6, 25),   # Marriott hotel arc
+    531981199: (5, 23),  # office arc on the south side
+    31624091: (5, 23),   # Ministry arc on the west side
+    416538093: (7, 28),  # north-west arc block
+}
+# Landmarks that get extra detail in city.js.
+FACADE = {2983284: "gallery", 31664493: "government"}
+SMALL = {"kiosk", "service", "garage", "shed", "ruins"}
+
 buildings = []
+
+
+def default_levels(osm_id, area, tags):
+    """A plausible floor count from the footprint when OSM has none."""
+    if tags.get("building") in SMALL or area < 60:
+        return 1
+    if tags.get("building") in ("retail", "construction"):
+        return 2 if area < 400 else 3
+    base = 2 if area < 150 else 3 if area < 400 else 4 if area < 900 else 5 if area < 2000 else 6
+    # Stable jitter so neighbours of the same size differ.
+    return max(1, base + osm_id % 3 - 1)
 
 
 def add_building(osm_id, pts, tags):
@@ -100,10 +132,14 @@ def add_building(osm_id, pts, tags):
     pts = simplify(pts, 0.35, True)
     if len(pts) < 3 or math.hypot(*centroid(pts)) > DRAW:
         return
-    try:
-        levels = max(1, round(float(tags.get("building:levels", ""))))
-    except ValueError:
-        levels = 5 if osm_id in PINK_TUFF else 3
+    height = None
+    if osm_id in KNOWN:
+        levels, height = KNOWN[osm_id]
+    else:
+        try:
+            levels = max(1, round(float(tags.get("building:levels", ""))))
+        except ValueError:
+            levels = default_levels(osm_id, abs(signed_area(pts)), tags)
     style = (
         "tuff" if osm_id in PINK_TUFF
         else "cream" if osm_id in CREAM
@@ -111,6 +147,10 @@ def add_building(osm_id, pts, tags):
         else "city"
     )
     entry = {"p": flat(pts), "l": levels, "s": style}
+    if height:
+        entry["h"] = height
+    if osm_id in FACADE:
+        entry["k"] = FACADE[osm_id]
     if osm_id == TOWER:
         entry["tower"] = True
     name = tags.get("name:en")
@@ -140,11 +180,11 @@ for e in features:
         if min(math.hypot(*p) for p in pts) < DRAW:
             roads.append({"w": WIDTH[tags["highway"]], "p": flat(pts)})
     elif tags.get("amenity") == "fountain":
-        water.append(flat(simplify(ring(e["geometry"]), 0.25, True)))
+        water.append(flat(ccw(simplify(ring(e["geometry"]), 0.25, True))))
     elif tags.get("landuse") == "grass" or tags.get("leisure") in ("park", "garden"):
         pts = ring(e["geometry"])
         if len(pts) > 2 and math.hypot(*centroid(pts)) < DRAW:
-            green.append(flat(simplify(pts, 0.4, True)))
+            green.append(flat(ccw(simplify(pts, 0.4, True))))
 
 for r in relations:
     outers = [m["geometry"] for m in r["members"] if m["role"] == "outer" and "geometry" in m]

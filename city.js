@@ -6,7 +6,7 @@ import { prepare, contains } from "./footprint.js";
 export const PLAY_RADIUS = 165;
 
 const STRIP = 256,
-  STRIPS = ["upper", "arcade", "shop", "modern", "plain", "clock"],
+  STRIPS = ["upper", "arcade", "shop", "modern", "plain", "clock", "column", "roof"],
   GUTTER = 3;
 
 // One facade tile per strip. Tiles repeat upward floor by floor, so a wall
@@ -148,6 +148,38 @@ function facadeAtlas(anisotropy) {
     c.restore();
   }
 
+  // Fluted shaft: light ridges between shaded grooves.
+  x = at("column");
+  for (let k = 0; k < 8; k++) {
+    const flute = c.createLinearGradient(x + k * 32, 0, x + k * 32 + 32, 0);
+    flute.addColorStop(0, "#d4cabb");
+    flute.addColorStop(0.2, "#f7f1e7");
+    flute.addColorStop(0.6, "#e4dbcd");
+    flute.addColorStop(1, "#c4b9a9");
+    c.fillStyle = flute;
+    c.fillRect(x + k * 32, 0, 32, STRIP);
+  }
+
+  // Overlapping rows of tiles or sheet, light so the vertex tint sets the colour.
+  x = at("roof");
+  c.save();
+  c.beginPath();
+  c.rect(x, 0, STRIP, STRIP);
+  c.clip();
+  for (let row = 0; row < 8; row++) {
+    const y = row * 32,
+      lap = c.createLinearGradient(0, y, 0, y + 32);
+    lap.addColorStop(0, "#f1ece6");
+    lap.addColorStop(0.8, "#d2cac1");
+    lap.addColorStop(1, "#8f877f");
+    c.fillStyle = lap;
+    c.fillRect(x, y, STRIP, 32);
+    c.fillStyle = "#a69d94";
+    for (let col = -1; col < 8; col++)
+      c.fillRect(x + col * 32 + (row % 2) * 16, y, 2, 30);
+  }
+  c.restore();
+
   // Relief and gloss are derived from the painting: dark means recessed, and
   // the blue-grey of the panes marks glass.
   const width = canvas.width,
@@ -215,6 +247,13 @@ function geometryWriter() {
     color = [],
     index = [];
   const tint = new T.Color();
+  const span = (strip) => {
+    const s = STRIPS.indexOf(strip);
+    return [
+      (s * STRIP + GUTTER) / (STRIP * STRIPS.length),
+      ((s + 1) * STRIP - GUTTER) / (STRIP * STRIPS.length),
+    ];
+  };
   return {
     tone(hex, gain = 1) {
       tint.setHex(hex).multiplyScalar(gain);
@@ -222,9 +261,7 @@ function geometryWriter() {
     // a and b are the bottom corners, seen left to right from outside.
     wall(ax, az, bx, bz, y0, y1, strip, v0, v1, nx, nz) {
       const base = position.length / 3,
-        s = STRIPS.indexOf(strip),
-        u0 = (s * STRIP + GUTTER) / (STRIP * STRIPS.length),
-        u1 = ((s + 1) * STRIP - GUTTER) / (STRIP * STRIPS.length);
+        [u0, u1] = span(strip);
       position.push(ax, y0, az, bx, y0, bz, bx, y1, bz, ax, y1, az);
       uv.push(u0, v0, u1, v0, u1, v1, u0, v1);
       for (let k = 0; k < 4; k++) {
@@ -252,6 +289,106 @@ function geometryWriter() {
         index.push(base + a, base + (up ? b : c), base + (up ? c : b));
       }
     },
+    // Any flat polygon, points as [x, y, z, ...]. hint says which way it faces.
+    // With scale, the strip spans the face once across and repeats every
+    // scale metres up it; without, the face takes plain stone.
+    face(points, hint, strip = "plain", scale = 0) {
+      const count = points.length / 3,
+        base = position.length / 3;
+      let nx = 0,
+        ny = 0,
+        nz = 0;
+      for (let i = 0; i < count; i++) {
+        const j = ((i + 1) % count) * 3,
+          k = i * 3;
+        nx += (points[k + 1] - points[j + 1]) * (points[k + 2] + points[j + 2]);
+        ny += (points[k + 2] - points[j + 2]) * (points[k] + points[j]);
+        nz += (points[k] - points[j]) * (points[k + 1] + points[j + 1]);
+      }
+      const flip = nx * hint[0] + ny * hint[1] + nz * hint[2] < 0 ? -1 : 1,
+        length = Math.hypot(nx, ny, nz),
+        nl = (length === 0 ? 1 : length) * flip;
+      nx /= nl;
+      ny /= nl;
+      nz /= nl;
+      // In-plane axes: e1 level, e2 up the face.
+      let ex = nz,
+        ez = -nx;
+      const el = Math.hypot(ex, ez);
+      if (el < 1e-4) {
+        ex = 1;
+        ez = 0;
+      } else {
+        ex /= el;
+        ez /= el;
+      }
+      const fx = ny * ez,
+        fy = nz * ex - nx * ez,
+        fz = -ny * ex;
+      const flat = [];
+      let low = Infinity,
+        high = -Infinity;
+      for (let i = 0; i < count; i++) {
+        const x = points[i * 3],
+          y = points[i * 3 + 1],
+          z = points[i * 3 + 2],
+          a = x * ex + z * ez;
+        flat.push(new T.Vector2(a, x * fx + y * fy + z * fz));
+        low = Math.min(low, a);
+        high = Math.max(high, a);
+      }
+      const [u0, u1] = span(strip);
+      flat.forEach((p, i) => {
+        position.push(points[i * 3], points[i * 3 + 1], points[i * 3 + 2]);
+        normal.push(nx, ny, nz);
+        color.push(tint.r, tint.g, tint.b);
+        if (scale)
+          uv.push(u0 + ((p.x - low) / Math.max(high - low, 1e-3)) * (u1 - u0), p.y / scale);
+        else uv.push((u0 + u1) / 2, 0.5);
+      });
+      for (const [a, b, c] of T.ShapeUtils.triangulateShape(flat, [])) {
+        const ax = points[a * 3],
+          ay = points[a * 3 + 1],
+          az = points[a * 3 + 2];
+        const qx = points[b * 3] - ax,
+          qy = points[b * 3 + 1] - ay,
+          qz = points[b * 3 + 2] - az,
+          rx = points[c * 3] - ax,
+          ry = points[c * 3 + 1] - ay,
+          rz = points[c * 3 + 2] - az;
+        const out =
+          (qy * rz - qz * ry) * nx +
+            (qz * rx - qx * rz) * ny +
+            (qx * ry - qy * rx) * nz >
+          0;
+        index.push(base + a, base + (out ? b : c), base + (out ? c : b));
+      }
+    },
+    // A round shaft with smooth normals, wrapped once by the column strip.
+    column(cx, cz, y0, y1, radius, sides = 8) {
+      const [u0, u1] = span("column");
+      for (let k = 0; k < sides; k++) {
+        const base = position.length / 3,
+          a0 = (k / sides) * Math.PI * 2,
+          a1 = ((k + 1) / sides) * Math.PI * 2;
+        const c0 = Math.cos(a0),
+          s0 = Math.sin(a0),
+          c1 = Math.cos(a1),
+          s1 = Math.sin(a1);
+        position.push(
+          cx + radius * c1, y0, cz + radius * s1,
+          cx + radius * c0, y0, cz + radius * s0,
+          cx + radius * c0, y1, cz + radius * s0,
+          cx + radius * c1, y1, cz + radius * s1,
+        );
+        normal.push(c1, 0, s1, c0, 0, s0, c0, 0, s0, c1, 0, s1);
+        const ua = u0 + ((sides - k - 1) / sides) * (u1 - u0),
+          ub = u0 + ((sides - k) / sides) * (u1 - u0);
+        uv.push(ua, 0, ub, 0, ub, 1, ua, 1);
+        for (let i = 0; i < 4; i++) color.push(tint.r, tint.g, tint.b);
+        index.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      }
+    },
     build() {
       const g = new T.BufferGeometry();
       g.setAttribute("position", new T.Float32BufferAttribute(position, 3));
@@ -264,6 +401,81 @@ function geometryWriter() {
   };
 }
 
+// Loggias on the landmark fronts: the wall steps back behind a row of supports.
+const PORCHES = {
+  // History Museum and National Gallery, a colonnade toward the fountains.
+  gallery: {
+    target: [78, -65], minLength: 20, slack: 10,
+    depth: 3.2, margin: 3, pitch: 3.6, storeys: 2, arches: false,
+  },
+  // Government House, tall arches toward the oval.
+  government: {
+    target: [-5.5, 7.3], minLength: 8, slack: 20,
+    depth: 3.6, margin: 1.4, pitch: 5.4, storeys: 2, arches: true,
+  },
+};
+const ROOF_TONES = [0xa0614d, 0x8c9397, 0x96584a, 0x7d878c, 0xab7058];
+
+// Edges whose outside faces a point, the nearest and any within slack of it.
+function facingEdges(b, [tx, tz], minLength, slack) {
+  const found = [];
+  for (let i = 0; i < b.n; i++) {
+    const k = (i + 1) % b.n;
+    const ax = b.p[i * 2],
+      az = b.p[i * 2 + 1],
+      bx = b.p[k * 2],
+      bz = b.p[k * 2 + 1];
+    const length = Math.hypot(bx - ax, bz - az);
+    if (length < minLength) continue;
+    const mx = (ax + bx) / 2 - tx,
+      mz = (az + bz) / 2 - tz,
+      distance = Math.hypot(mx, mz);
+    const facing = -((bz - az) * mx - (bx - ax) * mz) / (length * distance);
+    if (facing > 0.85) found.push({ i, distance });
+  }
+  const nearest = Math.min(...found.map((e) => e.distance));
+  return new Set(
+    found.filter((e) => e.distance < nearest + slack).map((e) => e.i),
+  );
+}
+
+// Unit vector along the longest edge, and the outline's extent on it and across.
+function mainAxis(ring) {
+  let ux = 1,
+    uz = 0,
+    best = 0;
+  ring.forEach((p, i) => {
+    const q = ring[(i + 1) % ring.length],
+      length = Math.hypot(q.x - p.x, q.y - p.y);
+    if (length > best) {
+      best = length;
+      ux = (q.x - p.x) / length;
+      uz = (q.y - p.y) / length;
+    }
+  });
+  const extent = () => {
+    let s0 = Infinity,
+      s1 = -Infinity,
+      w0 = Infinity,
+      w1 = -Infinity;
+    for (const p of ring) {
+      const s = p.x * ux + p.y * uz,
+        w = -p.x * uz + p.y * ux;
+      s0 = Math.min(s0, s);
+      s1 = Math.max(s1, s);
+      w0 = Math.min(w0, w);
+      w1 = Math.max(w1, w);
+    }
+    return { ux, uz, s0, s1, w0, w1 };
+  };
+  let axis = extent();
+  if (axis.s1 - axis.s0 < axis.w1 - axis.w0) {
+    [ux, uz] = [-uz, ux];
+    axis = extent();
+  }
+  return axis;
+}
+
 function buildingGeometry(b, source, order) {
   const style = STYLES[source.s],
     tones = TONES[source.s],
@@ -271,7 +483,10 @@ function buildingGeometry(b, source, order) {
   const out = geometryWriter();
   const top = b.h,
     eave = top - 0.7,
-    stone = source.s !== "modern";
+    stone = source.s !== "modern",
+    grand = source.k === "gallery",
+    storey = (eave - style.first) / Math.max(1, source.l - 1);
+  const v2 = (x, z) => new T.Vector2(x, z);
   // The outline pushed outward, mitred at the corners, for ledges.
   function pushed(by) {
     const ring = [];
@@ -305,7 +520,162 @@ function buildingGeometry(b, source, order) {
     }
     return ring;
   }
-  const cornice = pushed(stone ? 0.65 : 0.25),
+  // Upright walls around a counter-clockwise ring, optionally capped.
+  function prism(ring, y0, y1, strip = "plain", v1 = 1, capped = true) {
+    ring.forEach((p, i) => {
+      const q = ring[(i + 1) % ring.length],
+        length = Math.hypot(q.x - p.x, q.y - p.y);
+      if (length < 0.01) return;
+      out.wall(
+        q.x, q.y, p.x, p.y, y0, y1, strip, 0, v1,
+        (q.y - p.y) / length, -(q.x - p.x) / length,
+      );
+    });
+    if (capped) out.cap(ring, y1);
+  }
+  // A box centred on (cx, cz), half sizes hu along (ux, uz) and hv across it.
+  function box(cx, cz, ux, uz, hu, hv, y0, y1, capped = true) {
+    const corner = (s, w) => v2(cx + ux * s - uz * w, cz + uz * s + ux * w);
+    prism([corner(-hu, -hv), corner(hu, -hv), corner(hu, hv), corner(-hu, hv)], y0, y1, "plain", 1, capped);
+  }
+  // Upper floors of one edge between y0 and the eave, bay by bay.
+  function upperWall(ax, az, bx, bz, nx, nz, y0, v0) {
+    const length = Math.hypot(bx - ax, bz - az),
+      bays = Math.max(1, Math.round(length / style.bay)),
+      windowed = length > style.bay * 0.6;
+    for (let bay = 0; bay < bays; bay++) {
+      const sx = ax + ((bx - ax) * bay) / bays,
+        sz = az + ((bz - az) * bay) / bays,
+        ex = ax + ((bx - ax) * (bay + 1)) / bays,
+        ez = az + ((bz - az) * (bay + 1)) / bays;
+      out.wall(
+        ex, ez, sx, sz, y0, eave,
+        windowed ? style.upper : "plain", v0, source.l - 1, nx, nz,
+      );
+    }
+  }
+  // A loggia on one edge: piers at the ends, a recessed back wall with doors,
+  // and columns under a beam or piers under arches on the wall line.
+  function porch(ax, az, bx, bz, nx, nz, length, spec) {
+    const dx = (bx - ax) / length,
+      dz = (bz - az) / length;
+    const at = (s, inset) => v2(ax + dx * s - nx * inset, az + dz * s - nz * inset);
+    const s0 = spec.margin,
+      s1 = length - spec.margin,
+      run = s1 - s0,
+      high = style.first + (spec.storeys - 1) * storey,
+      deep = spec.depth;
+    const S = at(s0, 0),
+      E = at(s1, 0),
+      Si = at(s0, deep),
+      Ei = at(s1, deep);
+    out.tone(tone);
+    out.wall(S.x, S.y, ax, az, 0, high, "plain", 0, 2, nx, nz);
+    out.wall(bx, bz, E.x, E.y, 0, high, "plain", 0, 2, nx, nz);
+    upperWall(ax, az, bx, bz, nx, nz, high, spec.storeys - 1);
+    // The back wall sits in shade, so tint it down a little.
+    out.tone(tone, 0.88);
+    const bays = Math.max(1, Math.round(run / style.bay));
+    for (let k = 0; k < bays; k++) {
+      const p = at(s0 + (run * k) / bays, deep),
+        q = at(s0 + (run * (k + 1)) / bays, deep);
+      out.wall(q.x, q.y, p.x, p.y, 0, style.first, style.ground, 0, 1, nx, nz);
+      if (high > style.first)
+        out.wall(q.x, q.y, p.x, p.y, style.first, high, style.upper, 0, spec.storeys - 1, nx, nz);
+    }
+    out.tone(tone, 0.8);
+    out.wall(Si.x, Si.y, S.x, S.y, 0, high, "plain", 0, 2, dx, dz);
+    out.wall(E.x, E.y, Ei.x, Ei.y, 0, high, "plain", 0, 2, -dx, -dz);
+    out.cap([S, E, Ei, Si], high, -1);
+    out.tone(tone, 1.05);
+    const posts = Math.max(spec.arches ? 1 : 2, Math.round(run / spec.pitch));
+    if (!spec.arches) {
+      // Beam on the wall line, then a column between every pair of bays.
+      const beam = 1.1,
+        Sb = at(s0, beam),
+        Eb = at(s1, beam);
+      out.wall(E.x, E.y, S.x, S.y, high - beam, high, "plain", 0.1, 0.3, nx, nz);
+      out.wall(Sb.x, Sb.y, Eb.x, Eb.y, high - beam, high, "plain", 0.1, 0.3, -nx, -nz);
+      out.cap([S, E, Eb, Sb], high - beam, -1);
+      const foot = 0.45,
+        head = high - beam - 0.4;
+      for (let k = 0; k <= posts; k++) {
+        const c = at(s0 + 0.7 + ((run - 1.4) * k) / posts, 0.6);
+        box(c.x, c.y, dx, dz, 0.62, 0.62, 0, foot);
+        box(c.x, c.y, dx, dz, 0.64, 0.64, head, high - beam, false);
+        out.cap(
+          [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([s, w]) =>
+            v2(c.x + (dx * s - dz * w) * 0.64, c.y + (dz * s + dx * w) * 0.64),
+          ),
+          head,
+          -1,
+        );
+        out.column(c.x, c.y, foot, head, 0.42, 8);
+      }
+      // A step along the front.
+      out.tone(tone, 0.95);
+      const St = at(s0, -0.9),
+        Et = at(s1, -0.9);
+      out.wall(Et.x, Et.y, St.x, St.y, 0, 0.3, "plain", 0.1, 0.2, nx, nz);
+      out.cap([St, Et, E, S], 0.3);
+      return;
+    }
+    // Arcade: piers carry round arches, the spandrels fill up to the ceiling.
+    const half = 0.6,
+      thick = 0.9,
+      segments = 8,
+      step = (run - 2 * half) / posts,
+      radius = step / 2 - half,
+      spring = high - 0.7 - radius;
+    const point = (s, y, inset) => {
+      const p = at(s, inset);
+      return [p.x, y, p.y];
+    };
+    for (let k = 0; k <= posts; k++) {
+      const c = at(s0 + half + step * k, thick / 2);
+      box(c.x, c.y, dx, dz, half, thick / 2, 0, spring, false);
+    }
+    for (let k = 0; k < posts; k++) {
+      const centre = s0 + half + step * (k + 0.5),
+        left = k === 0 ? s0 : s0 + half + step * k,
+        right = k === posts - 1 ? s1 : s0 + half + step * (k + 1);
+      const arc = [];
+      for (let j = 0; j <= segments; j++) {
+        const a = Math.PI - (j * Math.PI) / segments;
+        arc.push([centre + radius * Math.cos(a), spring + radius * Math.sin(a), a]);
+      }
+      for (const [inset, side] of [[0, 1], [thick, -1]]) {
+        const outline = [
+          [left, spring], ...arc.map(([s, y]) => [s, y]), [right, spring],
+          [right, high], [left, high],
+        ];
+        out.face(
+          outline.flatMap(([s, y]) => point(s, y, inset)),
+          [nx * side, 0, nz * side],
+        );
+      }
+      for (let j = 0; j < segments; j++) {
+        const [sa, ya] = arc[j],
+          [sb, yb, a] = arc[j + 1],
+          mid = a + Math.PI / segments / 2;
+        out.face(
+          [...point(sa, ya, 0), ...point(sb, yb, 0), ...point(sb, yb, thick), ...point(sa, ya, thick)],
+          [-dx * Math.cos(mid), -Math.sin(mid), -dz * Math.cos(mid)],
+        );
+      }
+    }
+  }
+
+  let porchEdges = new Set(),
+    porchSpec = null;
+  if (PORCHES[source.k]) {
+    porchSpec = PORCHES[source.k];
+    porchEdges = facingEdges(b, porchSpec.target, porchSpec.minLength, porchSpec.slack);
+  }
+  const rise = grand ? 0.8 : 0.3,
+    roofY = top + rise,
+    cornice = pushed(grand ? 1.3 : stone ? 0.65 : 0.25),
+    frieze = pushed(0.35),
     course = pushed(0.22);
   // Rings are counter-clockwise in map axes, so outside is to the right of each edge.
   for (let i = 0; i < b.n; i++) {
@@ -320,35 +690,45 @@ function buildingGeometry(b, source, order) {
     if (length < 0.05) continue;
     const nx = dz / length,
       nz = -dx / length;
-    const bays = Math.max(1, Math.round(length / style.bay)),
-      windowed = length > style.bay * 0.6;
-    for (let bay = 0; bay < bays; bay++) {
-      const sx = ax + (dx * bay) / bays,
-        sz = az + (dz * bay) / bays,
-        ex = ax + (dx * (bay + 1)) / bays,
-        ez = az + (dz * (bay + 1)) / bays;
+    const wallA = v2(ax, az),
+      wallB = v2(bx, bz);
+    const porchHere = porchEdges.has(i);
+    if (porchHere) porch(ax, az, bx, bz, nx, nz, length, porchSpec);
+    else {
+      const bays = Math.max(1, Math.round(length / style.bay)),
+        windowed = length > style.bay * 0.6;
       out.tone(tone);
-      out.wall(
-        ex, ez, sx, sz, 0, style.first,
-        windowed ? style.ground : "plain", 0, 1, nx, nz,
-      );
-      if (source.l > 1)
+      for (let bay = 0; bay < bays; bay++) {
+        const sx = ax + (dx * bay) / bays,
+          sz = az + (dz * bay) / bays,
+          ex = ax + (dx * (bay + 1)) / bays,
+          ez = az + (dz * (bay + 1)) / bays;
         out.wall(
-          ex, ez, sx, sz, style.first, eave,
-          windowed ? style.upper : "plain", 0, source.l - 1, nx, nz,
+          ex, ez, sx, sz, 0, style.first,
+          windowed ? style.ground : "plain", 0, 1, nx, nz,
         );
+      }
+      if (source.l > 1) upperWall(ax, az, bx, bz, nx, nz, style.first, 0);
     }
-    const wallA = new T.Vector2(ax, az),
-      wallB = new T.Vector2(bx, bz);
     // Cornice: a soffit, a fascia and a flat top that meets the roof.
     out.tone(tone, 0.8);
     out.cap([wallA, wallB, cornice[k], cornice[i]], eave, -1);
     out.tone(tone, 1.1);
     out.wall(
       cornice[k].x, cornice[k].y, cornice[i].x, cornice[i].y,
-      eave, top + 0.3, "plain", 0.1, 0.3, nx, nz,
+      eave, roofY, "plain", 0.1, 0.3, nx, nz,
     );
-    if (stone && source.l > 1) {
+    if (grand) {
+      // A frieze band under the deep cornice.
+      out.wall(
+        frieze[k].x, frieze[k].y, frieze[i].x, frieze[i].y,
+        eave - 1.5, eave, "plain", 0.1, 0.4, nx, nz,
+      );
+      out.tone(tone, 0.8);
+      out.cap([wallA, wallB, frieze[k], frieze[i]], eave - 1.5, -1);
+      out.tone(tone, 1.1);
+    }
+    if (stone && source.l > 1 && !porchHere) {
       // String course above the ground floor.
       out.wall(
         course[k].x, course[k].y, course[i].x, course[i].y,
@@ -357,8 +737,83 @@ function buildingGeometry(b, source, order) {
       out.cap([wallA, wallB, course[k], course[i]], style.first + 0.25);
     }
   }
-  out.tone(stone ? 0x8a7f76 : 0x777c80);
-  out.cap(cornice, top + 0.3);
+
+  // Roofs: shallow hips on simple old blocks, parapets on the rest of the
+  // old town, flat tops with plant rooms on modern blocks.
+  const outline = Array.from({ length: b.n }, (_, i) => v2(b.p[i * 2], b.p[i * 2 + 1]));
+  const axis = mainAxis(outline);
+  let convex = true;
+  for (let i = 0; i < b.n; i++) {
+    const p = outline[i],
+      q = outline[(i + 1) % b.n],
+      r = outline[(i + 2) % b.n];
+    if ((q.x - p.x) * (r.y - q.y) - (q.y - p.y) * (r.x - q.x) < -0.5) convex = false;
+  }
+  const boxy = b.area / ((axis.s1 - axis.s0) * (axis.w1 - axis.w0));
+  const hipped =
+    stone && !source.tower && !source.k && b.n <= 6 && convex && boxy > 0.85 && order % 5 !== 0;
+
+  if (hipped) {
+    const ext = mainAxis(cornice),
+      { ux, uz } = ext,
+      width = ext.w1 - ext.w0,
+      along = (ext.s0 + ext.s1) / 2,
+      across = (ext.w0 + ext.w1) / 2,
+      half = Math.max(0, (ext.s1 - ext.s0 - width) / 2),
+      peak = roofY + Math.min(4.5, 0.38 * (width / 2));
+    const ridge = (s) => [ux * s - uz * across, peak, uz * s + ux * across];
+    const ends = [ridge(along - half), ridge(along + half)];
+    const endOf = (p) => (p.x * ux + p.y * uz < along ? 0 : 1);
+    out.tone(ROOF_TONES[order % ROOF_TONES.length]);
+    cornice.forEach((p, i) => {
+      const q = cornice[(i + 1) % cornice.length],
+        length = Math.hypot(q.x - p.x, q.y - p.y);
+      if (length < 0.01) return;
+      const hint = [(q.y - p.y) / length, 1, -(q.x - p.x) / length];
+      const a = endOf(p),
+        c = endOf(q);
+      const points = [p.x, roofY, p.y, q.x, roofY, q.y, ...ends[c]];
+      if (a !== c && half > 0) points.push(...ends[a]);
+      out.face(points, hint, "roof", 1.4);
+    });
+  } else {
+    out.tone(stone ? 0x8a7f76 : 0x777c80);
+    out.cap(cornice, roofY);
+  }
+  if (stone && !hipped) {
+    // Low parapet standing on the cornice.
+    const outer = pushed(grand ? 1.1 : 0.45),
+      inner = pushed(grand ? 0.65 : 0.12),
+      wall = grand ? 1.4 : 0.8;
+    out.tone(tone, 1.05);
+    for (let i = 0; i < b.n; i++) {
+      const k = (i + 1) % b.n,
+        length = Math.hypot(outer[k].x - outer[i].x, outer[k].y - outer[i].y);
+      if (length < 0.05) continue;
+      const nx = (outer[k].y - outer[i].y) / length,
+        nz = -(outer[k].x - outer[i].x) / length;
+      out.wall(outer[k].x, outer[k].y, outer[i].x, outer[i].y, roofY, roofY + wall, "plain", 0.1, 0.3, nx, nz);
+      out.wall(inner[i].x, inner[i].y, inner[k].x, inner[k].y, roofY, roofY + wall, "plain", 0.1, 0.3, -nx, -nz);
+      out.cap([outer[i], outer[k], inner[k], inner[i]], roofY + wall);
+    }
+  }
+  if (!stone) {
+    // Plant rooms, kept inside the outline.
+    const { ux, uz } = axis,
+      size = Math.min(5, Math.max(1.6, Math.sqrt(b.area) * 0.12));
+    const fits = (cx, cz, hu, hv) =>
+      [[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([s, w]) =>
+        contains(b, cx + (ux * s * hu - uz * w * hv) * 1.3, cz + (uz * s * hu + ux * w * hv) * 1.3),
+      );
+    out.tone(0x9ea4a6);
+    for (const [shift, scale, tall] of [[0, 1, 3], [2.4, 0.6, 2.2], [-2.3, 0.5, 1.6]]) {
+      const hu = size * scale,
+        hv = size * scale * 0.7,
+        cx = b.x + ux * shift * size,
+        cz = b.z + uz * shift * size;
+      if (fits(cx, cz, hu, hv)) box(cx, cz, ux, uz, hu, hv, roofY, roofY + tall);
+    }
+  }
 
   if (source.tower) {
     // Government House clock tower, on the corner nearest the fountains.
@@ -378,28 +833,44 @@ function buildingGeometry(b, source, order) {
     cx += ((b.x - cx) / inward) * 7;
     cz += ((b.z - cz) / inward) * 7;
     const half = 4.2,
-      dial = top + 9,
-      crown = top + 18;
-    const corners = [
-      [-half, -half],
-      [half, -half],
-      [half, half],
-      [-half, half],
-    ];
-    for (let k = 0; k < 4; k++) {
-      const [x0, z0] = corners[k],
-        [x1, z1] = corners[(k + 1) % 4];
-      const nx = (z1 - z0) / (2 * half),
-        nz = -(x1 - x0) / (2 * half);
-      out.tone(tone);
-      out.wall(cx + x1, cz + z1, cx + x0, cz + z0, top, dial, "plain", 0, 2, nx, nz);
-      out.wall(cx + x1, cz + z1, cx + x0, cz + z0, dial, crown, "clock", 0, 1, nx, nz);
-    }
-    out.tone(0x7d776d);
-    out.cap(
-      corners.map(([x, z]) => new T.Vector2(cx + x, cz + z)),
-      crown,
-    );
+      dial = top + 7,
+      crown = top + 15.5;
+    const square = (h) =>
+      [[-h, -h], [h, -h], [h, h], [-h, h]].map(([x, z]) => v2(cx + x, cz + z));
+    out.tone(tone);
+    prism(square(half), roofY, dial, "plain", 2, false);
+    prism(square(half), dial, crown, "clock", 1, false);
+    // Ledge, a hipped cap, an arched lantern and a spire.
+    const ledge = square(half + 0.5),
+      cap = crown + 0.6,
+      neck = cap + 3.2,
+      lantern = 1.4,
+      lanternTop = neck + 2.6;
+    out.tone(tone, 0.8);
+    square(half).forEach((p, i) => {
+      const q = square(half)[(i + 1) % 4];
+      out.cap([p, q, ledge[(i + 1) % 4], ledge[i]], crown, -1);
+    });
+    out.tone(tone, 1.1);
+    prism(ledge, crown, cap, "plain", 0.3, false);
+    const roofs = ROOF_TONES[1];
+    const pyramid = (ring, y0, inner, y1) => {
+      ring.forEach((p, i) => {
+        const q = ring[(i + 1) % 4],
+          length = Math.hypot(q.x - p.x, q.y - p.y);
+        const hint = [(q.y - p.y) / length, 1, -(q.x - p.x) / length];
+        const points = [p.x, y0, p.y, q.x, y0, q.y];
+        if (inner) points.push(inner[(i + 1) % 4].x, y1, inner[(i + 1) % 4].y, inner[i].x, y1, inner[i].y);
+        else points.push(cx, y1, cz);
+        out.face(points, hint, "roof", 1);
+      });
+    };
+    out.tone(roofs);
+    pyramid(ledge, cap, square(lantern), neck);
+    out.tone(tone, 1.05);
+    prism(square(lantern), neck, lanternTop, "arcade", 1, false);
+    out.tone(roofs, 0.9);
+    pyramid(square(lantern + 0.3), lanternTop, null, lanternTop + 6);
     b.tower = { x: cx, z: cz, y: crown, half };
   }
   return out.build();
@@ -654,8 +1125,13 @@ export function buildCity(scene, { asphalt, paving, anisotropy }) {
         az = basin.p[i * 2 + 1],
         bx = basin.p[j * 2],
         bz = basin.p[j * 2 + 1];
-      const length = Math.hypot(bx - ax, bz - az) || 1;
-      kerb.wall(ax, az, bx, bz, 0, 0.55, "plain", 0.1, 0.3, (bz - az) / length, -(bx - ax) / length);
+      const length = Math.hypot(bx - ax, bz - az);
+      if (length < 0.01) continue;
+      const nx = (bz - az) / length,
+        nz = -(bx - ax) / length;
+      // Rings are counter-clockwise: the outer face, then the face inside the basin.
+      kerb.wall(bx, bz, ax, az, 0, 0.55, "plain", 0.1, 0.3, nx, nz);
+      kerb.wall(ax, az, bx, bz, 0, 0.55, "plain", 0.1, 0.3, -nx, -nz);
     }
   const atlas = facadeAtlas(anisotropy);
   const walls = new T.MeshStandardMaterial({
@@ -666,54 +1142,74 @@ export function buildCity(scene, { asphalt, paving, anisotropy }) {
     metalness: 1,
     vertexColors: true,
   });
-  const kerbMaterial = walls.clone();
-  kerbMaterial.side = T.DoubleSide;
-  scene.add(new T.Mesh(kerb.build(), kerbMaterial));
+  scene.add(new T.Mesh(kerb.build(), walls));
 
-  // The singing fountains: rows of jets in the largest basin.
+  // The singing fountains: a grid of jets in the largest basin that rise and
+  // fall in waves. Each jet is two crossed quads with a soft spray texture.
   const main = basins.reduce((a, b) => (b.area > a.area ? b : a));
-  const jetShape = new T.ConeGeometry(0.22, 1, 5, 1, true);
-  jetShape.translate(0, 0.5, 0);
   const jets = [];
-  let seed = 977;
-  const random = () => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-  for (let tries = 0; jets.length < 70 && tries < 4000; tries++) {
-    const x = main.minX + random() * (main.maxX - main.minX),
-      z = main.minZ + random() * (main.maxZ - main.minZ);
-    // Keep jets off the kerb.
-    let inside = true;
-    for (const [ox, oz] of [[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]])
-      inside &&= contains(main, x + ox, z + oz);
-    if (inside) jets.push([x, z, 3 + random() * 7]);
-  }
+  for (let x = main.minX + 1.5; x < main.maxX; x += 3.4)
+    for (let z = main.minZ + 1.5; z < main.maxZ; z += 3.4) {
+      let inside = true;
+      for (const [ox, oz] of [[0, 0], [1.6, 0], [-1.6, 0], [0, 1.6], [0, -1.6]])
+        inside &&= contains(main, x + ox, z + oz);
+      if (inside && jets.length < 96) jets.push([x, z]);
+    }
+  const mist = document.createElement("canvas");
+  mist.width = 64;
+  mist.height = 128;
+  const paint = mist.getContext("2d");
+  const fade = paint.createLinearGradient(0, 0, 0, 128);
+  fade.addColorStop(0, "rgba(255,255,255,0)");
+  fade.addColorStop(0.25, "rgba(240,250,255,0.55)");
+  fade.addColorStop(1, "rgba(225,242,248,0.9)");
+  paint.fillStyle = fade;
+  paint.beginPath();
+  paint.moveTo(10, 128);
+  paint.quadraticCurveTo(22, 40, 32, 0);
+  paint.quadraticCurveTo(42, 40, 54, 128);
+  paint.fill();
+  paint.fillStyle = "rgba(255,255,255,0.8)";
+  for (let k = 0; k < 14; k++)
+    paint.fillRect(24 + ((k * 5) % 17), 14 + k * 8, 1.5, 10);
+  const sprayMap = new T.CanvasTexture(mist);
+  sprayMap.colorSpace = T.SRGBColorSpace;
+  const quad = new T.PlaneGeometry(2, 1);
+  quad.translate(0, 0.5, 0);
+  const crossed = mergeQuads([quad, quad.clone().rotateY(Math.PI / 2)]);
   const spray = new T.InstancedMesh(
-    jetShape,
-    new T.MeshStandardMaterial({
-      color: 0xe4f7f5,
+    crossed,
+    new T.MeshBasicMaterial({
+      map: sprayMap,
       transparent: true,
-      opacity: 0.62,
-      roughness: 0.2,
       depthWrite: false,
+      side: T.DoubleSide,
     }),
     jets.length,
   );
+  spray.instanceMatrix.setUsage(T.DynamicDrawUsage);
   const placed = new T.Object3D();
-  jets.forEach(([x, z, height], i) => {
-    placed.position.set(x, 0.4, z);
-    placed.scale.set(1, height, 1);
-    placed.updateMatrix();
-    spray.setMatrixAt(i, placed.matrix);
-  });
+  function pulse(time) {
+    jets.forEach(([x, z], i) => {
+      // Waves roll across the basin from the gallery side.
+      const wave = Math.sin(time * 1.6 - (x + z) * 0.09);
+      placed.position.set(x, 0.4, z);
+      placed.rotation.y = i * 0.7;
+      placed.scale.set(1, 2.4 + 4.6 * (0.5 + 0.5 * wave), 1);
+      placed.updateMatrix();
+      spray.setMatrixAt(i, placed.matrix);
+    });
+    spray.instanceMatrix.needsUpdate = true;
+  }
+  pulse(0);
+  spray.computeBoundingSphere();
   scene.add(spray);
 
   // Buildings: one batched mesh, so the whole city is a single draw.
   const records = data.buildings.map((source) => {
     const style = STYLES[source.s];
     return prepare(source.p, {
-      h: style.first + (source.l - 1) * style.floor + 0.8,
+      h: source.h ?? style.first + (source.l - 1) * style.floor + 0.8,
       name: source.n,
       destroyed: false,
       cut: 0,
@@ -791,7 +1287,28 @@ export function buildCity(scene, { asphalt, paving, anisotropy }) {
     },
     flow(time) {
       ripples.offset.set(time * 0.012, time * 0.018);
+      pulse(time);
     },
   };
 }
 
+
+function mergeQuads(parts) {
+  const position = [],
+    uv = [],
+    normal = [],
+    index = [];
+  for (const g of parts) {
+    const base = position.length / 3;
+    position.push(...g.attributes.position.array);
+    uv.push(...g.attributes.uv.array);
+    normal.push(...g.attributes.normal.array);
+    for (let i = 0; i < g.index.count; i++) index.push(g.index.getX(i) + base);
+  }
+  const out = new T.BufferGeometry();
+  out.setAttribute("position", new T.Float32BufferAttribute(position, 3));
+  out.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+  out.setAttribute("normal", new T.Float32BufferAttribute(normal, 3));
+  out.setIndex(index);
+  return out;
+}

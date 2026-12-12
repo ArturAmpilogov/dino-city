@@ -116,6 +116,13 @@ function stomp() {
     if (Math.hypot(v.x - d.x, v.z - d.z) < STOMP_RADIUS) v.down = 6;
   });
 }
+// A guest that stops sending (locked phone, stalled network) must not keep
+// driving and firing on its last input.
+const idleInput = { x: 0, z: 0, act: false };
+function current(input) {
+  if (!input) return input;
+  return performance.now() - (input.at ?? 0) < 400 ? input : idleInput;
+}
 function tick(dt) {
   const d = state.d,
     input = humanKeys();
@@ -171,7 +178,7 @@ function tick(dt) {
       dz = d.z - v.z,
       dist = Math.hypot(dx, dz);
     const cmd = hosted
-      ? remoteKeys.get(i)
+      ? current(remoteKeys.get(i))
       : role === "vet" && i === 0
         ? input
         : null;
@@ -333,6 +340,7 @@ function leave() {
   hosted = false;
   crews.clear();
   remoteKeys.clear();
+  slot = -1;
   el("start").hidden = el("copy").hidden = true;
   stage("preview");
   panel(false);
@@ -475,6 +483,7 @@ async function openPeer(hostId) {
             x: Math.max(-1, Math.min(1, m.x)),
             z: Math.max(-1, Math.min(1, m.z)),
             act: m.act === true,
+            at: performance.now(),
           });
         }
       });
@@ -599,6 +608,14 @@ function clearInput() {
   keys.clear();
   releaseStick();
   releaseAction();
+  // The frame loop stops in a hidden tab, so tell the host now.
+  if (link?.open && phase === "play")
+    link.send({
+      type: "input",
+      seq: ++inputSeq,
+      round: state.round,
+      ...idleInput,
+    });
 }
 window.addEventListener("blur", clearInput);
 // The simulation stops while the page is hidden, so the clocks stop with it.

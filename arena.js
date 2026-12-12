@@ -3,7 +3,9 @@ import { makeVeterinaryVan } from "./veterinary-van.js";
 import { createDemolition } from "./demolition.js";
 import { makeTyrannosaur } from "./dinosaur.js";
 import { buildCity, PLAY_RADIUS } from "./city.js";
-import { blocksSight, contains } from "./footprint.js";
+import mapData from "./map-data.json";
+import { furnishStreets } from "./street-furniture.js";
+import { blocksSight, contains, prepare } from "./footprint.js";
 import * as T from "three";
 
 const scene = new T.Scene(),
@@ -150,6 +152,7 @@ const city = buildCity(scene, {
   paving,
   anisotropy: Math.min(4, renderer.capabilities.getMaxAnisotropy()),
 });
+furnishStreets(scene, mapData, { reach: PLAY_RADIUS + 20 });
 export const buildings = city.buildings,
   fixed = city.fixed;
 export { PLAY_RADIUS };
@@ -758,12 +761,22 @@ export function render(
     : Math.min(0.05, frameSeconds ?? 0.016) / 0.16;
   const eye = camera.position;
   for (const b of city.all) {
+    // The clock tower rises above the roof, so it needs its own sight test.
+    if (b.tower && !b.shaft) {
+      const { x, z, y, half } = b.tower;
+      b.shaft = prepare(
+        [x - half, z - half, x + half, z - half, x + half, z + half, x - half, z + half],
+        { h: y },
+      );
+    }
     let blocked = false;
     if (!surveyView && !b.destroyed) {
       blocked = eye.y < b.h && contains(b, eye.x, eye.z);
       for (let i = 0; i < sightCount && !blocked; i++) {
         const t = sightTargets[i];
-        blocked = blocksSight(b, eye.x, eye.y, eye.z, t.x, t.y, t.z);
+        blocked =
+          blocksSight(b, eye.x, eye.y, eye.z, t.x, t.y, t.z) ||
+          (b.shaft && blocksSight(b.shaft, eye.x, eye.y, eye.z, t.x, t.y, t.z));
       }
     }
     b.cut = T.MathUtils.clamp(b.cut + (blocked ? sink : -sink), 0, 1);
@@ -795,4 +808,12 @@ T.DefaultLoadingManager.onLoad = reveal;
 setTimeout(reveal, 8000);
 // Development handle for measuring scene cost from the console.
 if (import.meta.env.DEV)
-  window.__arena = { scene, renderer, camera, setTier, tier: () => tier };
+  window.__arena = {
+    scene,
+    renderer,
+    camera,
+    setTier,
+    tier: () => tier,
+    dino,
+    vans,
+  };
