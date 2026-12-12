@@ -1,6 +1,7 @@
 import * as T from "three";
 import data from "./map-data.json";
 import { prepare, contains } from "./footprint.js";
+import { installRadialHaze, shadeCity, shadeGround } from "./shading.js";
 
 // The round is played inside this circle; the fog closes just beyond it.
 export const PLAY_RADIUS = 165;
@@ -245,8 +246,15 @@ function geometryWriter() {
     normal = [],
     uv = [],
     color = [],
+    seed = [],
     index = [];
   const tint = new T.Color();
+  // One random value per wall quad, so windows can differ bay by bay.
+  let bays = 0;
+  const nextSeed = () => {
+    bays++;
+    return ((Math.imul(bays, 2654435761) >>> 0) % 10007) / 10007;
+  };
   const span = (strip) => {
     const s = STRIPS.indexOf(strip);
     return [
@@ -264,7 +272,9 @@ function geometryWriter() {
         [u0, u1] = span(strip);
       position.push(ax, y0, az, bx, y0, bz, bx, y1, bz, ax, y1, az);
       uv.push(u0, v0, u1, v0, u1, v1, u0, v1);
+      const s = nextSeed();
       for (let k = 0; k < 4; k++) {
+        seed.push(s);
         normal.push(nx, 0, nz);
         color.push(tint.r, tint.g, tint.b);
       }
@@ -275,6 +285,7 @@ function geometryWriter() {
         u = (STRIPS.indexOf("plain") + 0.5) / STRIPS.length;
       for (const p of ring) {
         position.push(p.x, y, p.y);
+        seed.push(0);
         normal.push(0, facing, 0);
         uv.push(u, 0.5);
         color.push(tint.r, tint.g, tint.b);
@@ -340,6 +351,7 @@ function geometryWriter() {
       const [u0, u1] = span(strip);
       flat.forEach((p, i) => {
         position.push(points[i * 3], points[i * 3 + 1], points[i * 3 + 2]);
+        seed.push(0);
         normal.push(nx, ny, nz);
         color.push(tint.r, tint.g, tint.b);
         if (scale)
@@ -385,7 +397,10 @@ function geometryWriter() {
         const ua = u0 + ((sides - k - 1) / sides) * (u1 - u0),
           ub = u0 + ((sides - k) / sides) * (u1 - u0);
         uv.push(ua, 0, ub, 0, ub, 1, ua, 1);
-        for (let i = 0; i < 4; i++) color.push(tint.r, tint.g, tint.b);
+        for (let i = 0; i < 4; i++) {
+          color.push(tint.r, tint.g, tint.b);
+          seed.push(0);
+        }
         index.push(base, base + 1, base + 2, base, base + 2, base + 3);
       }
     },
@@ -395,6 +410,7 @@ function geometryWriter() {
       g.setAttribute("normal", new T.Float32BufferAttribute(normal, 3));
       g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
       g.setAttribute("color", new T.Float32BufferAttribute(color, 3));
+      g.setAttribute("seed", new T.Float32BufferAttribute(seed, 1));
       g.setIndex(index);
       return g;
     },
@@ -1034,9 +1050,12 @@ function plazaGeometry() {
 }
 
 export function buildCity(scene, { asphalt, paving, anisotropy }) {
-  // Ground: paving everywhere, with the streets laid over it.
+  // The city fades into haze just past the round, before the drawn edge.
+  installRadialHaze(PLAY_RADIUS + 25, PLAY_RADIUS + 110);
+  // Ground: paving everywhere, with the streets laid over it. It reaches well
+  // past the haze so the district view never shows its edge.
   paving.repeat.set(1, 1);
-  const disc = new T.CircleGeometry(300, 48);
+  const disc = new T.CircleGeometry(900, 64);
   for (let i = 0; i < disc.attributes.uv.count; i++)
     disc.attributes.uv.setXY(
       i,
@@ -1049,6 +1068,7 @@ export function buildCity(scene, { asphalt, paving, anisotropy }) {
   );
   // The paving photograph is dark; lift it to sunlit granite.
   ground.material.color.setRGB(3.3, 3.3, 3.4);
+  shadeGround(ground.material, 1, "paving");
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   scene.add(ground);
@@ -1058,6 +1078,7 @@ export function buildCity(scene, { asphalt, paving, anisotropy }) {
     merge(data.roads.map((road) => ribbon(road.p, road.w, 0.03))),
     new T.MeshStandardMaterial({ map: asphalt, color: 0x8f8d8c, roughness: 0.92 }),
   );
+  shadeGround(streets.material, 0.8, "asphalt");
   streets.receiveShadow = true;
   scene.add(streets);
 
@@ -1066,6 +1087,7 @@ export function buildCity(scene, { asphalt, paving, anisotropy }) {
       merge(data.green.map((points) => shape(points, 0.06))),
       new T.MeshStandardMaterial({ color: 0x6f8a4e, roughness: 1 }),
     );
+    shadeGround(lawns.material, 1.6, "lawn");
     lawns.receiveShadow = true;
     scene.add(lawns);
   }
@@ -1079,6 +1101,7 @@ export function buildCity(scene, { asphalt, paving, anisotropy }) {
     }),
   );
   plaza.material.color.setRGB(3.6, 3.5, 3.4);
+  shadeGround(plaza.material, 0.5, "plaza");
   plaza.receiveShadow = true;
   scene.add(plaza);
 
@@ -1142,6 +1165,7 @@ export function buildCity(scene, { asphalt, paving, anisotropy }) {
     metalness: 1,
     vertexColors: true,
   });
+  shadeCity(walls);
   scene.add(new T.Mesh(kerb.build(), walls));
 
   // The singing fountains: a grid of jets in the largest basin that rise and

@@ -6,6 +6,7 @@ import { buildCity, PLAY_RADIUS } from "./city.js";
 import mapData from "./map-data.json";
 import { furnishStreets } from "./street-furniture.js";
 import { blocksSight, contains, prepare } from "./footprint.js";
+import { createEffects } from "./effects.js";
 import * as T from "three";
 
 const scene = new T.Scene(),
@@ -20,6 +21,9 @@ const renderer = new T.WebGLRenderer({
   antialias: true,
   powerPreference: "high-performance",
 });
+// Filmic tone mapping keeps sunlit stone from clipping and gives shadows depth.
+renderer.toneMapping = T.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = touchDevice ? T.PCFShadowMap : T.PCFSoftShadowMap;
 document.querySelector("#scene").append(renderer.domElement);
@@ -32,12 +36,32 @@ function surface(name) {
   map.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
   return map;
 }
+let skyTexture = null;
 loader.load("/materials/sky.jpg", (texture) => {
   texture.colorSpace = T.SRGBColorSpace;
   texture.mapping = T.EquirectangularReflectionMapping;
+  skyTexture = texture;
   scene.background = texture;
   scene.environment = texture;
-  scene.environmentIntensity = 0.45;
+  scene.environmentIntensity = 0.7;
+  // Haze takes the colour of the sky just above the horizon, so the fogged
+  // city meets the sky without a seam.
+  const probe = document.createElement("canvas");
+  probe.width = 64;
+  probe.height = 1;
+  const c = probe.getContext("2d");
+  const image = texture.image;
+  c.drawImage(image, 0, image.height * 0.47, image.width, 2, 0, 0, 64, 1);
+  const row = c.getImageData(0, 0, 64, 1).data;
+  let r = 0,
+    g = 0,
+    b = 0;
+  for (let i = 0; i < row.length; i += 4) {
+    r += row[i];
+    g += row[i + 1];
+    b += row[i + 2];
+  }
+  scene.fog.color.setRGB(r / 64 / 255, g / 64 / 255, b / 64 / 255, T.SRGBColorSpace);
 });
 const stoneMaterial = new T.MeshStandardMaterial({
   color: 0xd9a696,
@@ -46,8 +70,10 @@ const stoneMaterial = new T.MeshStandardMaterial({
 });
 const asphalt = surface("asphalt"),
   paving = surface("paving");
-scene.add(new T.HemisphereLight(0xfff5e8, 0xaaaeba, 1.8));
-const sun = new T.DirectionalLight(0xffe6c9, 2.4);
+// Sky fill from above, warm bounce from the tuff paving below; the sun does
+// the modelling, so facades read in light and shade.
+scene.add(new T.HemisphereLight(0xe4ecf5, 0xa08a74, 0.85));
+const sun = new T.DirectionalLight(0xfff0dc, 3.6);
 sun.position.set(-45, 80, 40);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
@@ -58,7 +84,8 @@ Object.assign(sun.shadow.camera, {
   bottom: -70,
   far: 220,
 });
-sun.shadow.bias = -0.0007;
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.04;
 scene.add(sun, sun.target);
 const box = new T.BoxGeometry(1, 1, 1),
   egg = new T.IcosahedronGeometry(1, 1);
@@ -541,6 +568,8 @@ export const vans = [rescueVan, rescueVan.clone(), rescueVan.clone()];
 scene.add(...vans);
 export const dino = makeTyrannosaur();
 scene.add(dino);
+const effects = createEffects(scene);
+dino.userData.onFootfall = (x, z, amount) => effects.step(x, z, 0.8 + 0.5 * amount);
 export const STOMP_RADIUS = 8.5,
   STOMP_TIME = 0.32,
   DART_TIME = 0.27;
@@ -564,7 +593,23 @@ const darts = vans.map(() => {
 });
 
 // Read effect lifetimes from the host snapshot. Repeated snapshots are idempotent.
+let lastStomp = 0;
+const lastDarts = [0, 0, 0];
 export function showCombatEffects(active, dinosaur, crews) {
+  // Snapshots repeat, so fire one-off effects on the rising edge of a flash.
+  if (active && dinosaur.impact && dinosaur.flash > lastStomp + 0.01) {
+    effects.stomp(dinosaur.impact.x, dinosaur.impact.z);
+    effects.shake(0.45);
+  }
+  lastStomp = active ? dinosaur.flash : 0;
+  for (let i = 0; i < lastDarts.length; i++) {
+    const crew = crews[i],
+      flash = active && crew && !crew.absent && crew.shot ? crew.flash : 0;
+    // The dart lands as its flight ends.
+    if (lastDarts[i] > 0.04 && flash <= 0.04 && crew?.shot)
+      effects.dart(crew.shot.targetX, 5, crew.shot.targetZ);
+    lastDarts[i] = flash;
+  }
   ripple.visible = Boolean(active && dinosaur.flash > 0 && dinosaur.impact);
   if (ripple.visible) {
     const t = 1 - dinosaur.flash / STOMP_TIME;
@@ -589,6 +634,10 @@ export const updateDemolition = createDemolition(
   scene,
   buildings,
   stoneMaterial,
+  (b) => {
+    effects.collapse(b);
+    effects.shake(0.8);
+  },
 );
 const surveyButton = document.getElementById("survey");
 let survey = false;
@@ -605,10 +654,13 @@ function aim(x, y, z) {
 // Quality tiers trade resolution and shadows for frame time. The tier only
 // moves down, so a struggling phone settles instead of oscillating.
 const tiers = [
-  { pixels: 1.5, shadows: true, crowns: true },
-  { pixels: 1.25, shadows: true, crowns: false },
-  { pixels: 1, shadows: false, crowns: false },
+  { pixels: 1.5, shadows: true, crowns: true, shadowMap: 2048, post: true },
+  { pixels: 1.25, shadows: true, crowns: false, shadowMap: 1024 },
+  { pixels: 1, shadows: false, crowns: false, shadowMap: 1024 },
 ];
+// Screen effects load on demand for the top tier only.
+let post = null,
+  postLoading = false;
 let tier,
   pace = 1 / 60,
   slow = 0,
@@ -618,7 +670,26 @@ function setTier(next) {
   const quality = tiers[tier];
   renderer.setPixelRatio(Math.min(devicePixelRatio, quality.pixels));
   sun.castShadow = quality.shadows;
-  for (const crown of crowns) crown.castShadow = quality.crowns;
+  renderer.domElement.parentElement.classList.toggle("vignette", !quality.post);
+  if (!quality.post && post) {
+    post.dispose();
+    post = null;
+  }
+  if (sun.shadow.mapSize.x !== quality.shadowMap) {
+    sun.shadow.mapSize.set(quality.shadowMap, quality.shadowMap);
+    sun.shadow.map?.dispose();
+    sun.shadow.map = null;
+  }
+  for (const crown of crowns) {
+    crown.castShadow = quality.crowns;
+    // Alpha to coverage needs a multisampled target. The post-processing
+    // buffer has none, and the leaves' partial alpha would let the page show
+    // through, so leaves fall back to a hard alpha test there.
+    if (crown.material.alphaToCoverage === quality.post) {
+      crown.material.alphaToCoverage = !quality.post;
+      crown.material.needsUpdate = true;
+    }
+  }
 }
 setTier(touchDevice ? 1 : 0);
 function paceQuality(dt) {
@@ -783,6 +854,8 @@ export function render(
     city.present(b);
   }
   camera.far = surveyView ? 1000 : STREET_FAR;
+  // From the air the horizon is haze, not the lower half of the sky photo.
+  scene.background = surveyView || !skyTexture ? scene.fog.color : skyTexture;
   camera.updateProjectionMatrix();
   scene.fog.near = surveyView ? 450 : STREET_FOG[0];
   scene.fog.far = surveyView ? 850 : STREET_FOG[1];
@@ -796,7 +869,18 @@ export function render(
     : acting
       ? Math.abs(Math.sin(time * 15)) * 0.55
       : 0.09 * Math.sin(time * 2);
-  renderer.render(scene, camera);
+  effects.update(frameSeconds ?? 0.016, camera);
+  if (tiers[tier].post && !post && !postLoading) {
+    postLoading = true;
+    import("./post.js")
+      .then((m) => {
+        if (tiers[tier].post) post = m.createPost(renderer, scene, camera);
+      })
+      .catch(() => {})
+      .finally(() => (postLoading = false));
+  }
+  if (post) post.render(frameSeconds ?? 0.016, w, h);
+  else renderer.render(scene, camera);
 }
 // Frames drawn before the textures arrive look broken on a slow connection,
 // so the canvas stays hidden until they have loaded.
@@ -816,4 +900,7 @@ if (import.meta.env.DEV)
     tier: () => tier,
     dino,
     vans,
+    effects,
+    city,
+    post: () => post,
   };

@@ -48,6 +48,21 @@ Status values: open, partly fixed, fixed (Codex claims), verified (Claude confir
 
 ### Open
 
+#### Round 5: visual quality, realism and effects
+
+Reviewed at phone size (375x812) and desktop (800x600) in the preview, district view, play and a stomp.
+
+**Engine choice.** Keep three.js. Babylon.js and PlayCanvas would mean a rewrite and a larger download for no gain at this size. Unity or Godot web exports start at 10 MB or more, which breaks requirement 1 and is slow to start on phones. three's WebGPU renderer is still slower than its WebGL renderer when it falls back to WebGL, and BatchedMesh plus the facade shaders would need porting, so it is not worth it yet. Use the `postprocessing` library (pmndrs) for screen effects: it merges every effect into one full-screen pass, which matters on phones, and it supports multisampling.
+
+- **R27 (P0) No tone mapping.** `renderer.toneMapping` is off, so highlights clip and the image looks flat and washed out. A strong hemisphere light (1.8) against a 2.4 sun leaves almost no shadow contrast. *Accept when* the renderer uses a filmic tone map, and the sun-to-ambient balance gives visible form shadows on facades.
+- **R28 (P0) The city circle ends in a hard edge.** In district view the paving disc stops at 300 m against dark sky. The fog colour (0xd3ccbd) does not match the sky horizon either. *Accept when* the ground and buildings fade into haze of the horizon colour by radius, in every view.
+- **R29 (P0) No ambient occlusion.** Walls meet the ground with no darkening, and trees and vehicles float. *Accept when* the walls have baked occlusion at their base, and the AO costs nothing per frame on phones.
+- **R30 (P1) Flat roofs and ground.** Roofs are one flat colour, and every surface outside the roads is the same tiled tan paving, with visible repetition. *Accept when* roofs have a texture and the ground has large-scale tone variation that hides the tiling.
+- **R31 (P1) Repetitive facades.** Every bay on a building shows the same window, all with the same glass. *Accept when* windows vary per bay (blind, shade and dark interior) without extra draw calls.
+- **R32 (P0) Weak game effects.** A stomp shows only a thin yellow ring. Collapses have no dust, there is no camera shake, footsteps leave nothing, and dart hits are invisible. *Accept when* stomps, collapses, steps and darts have particle effects and shake, within 2 extra draw calls.
+- **R33 (P1) Soft shadows on desktop.** A 1024 shadow map over 140 m gives about 14 cm per texel. *Accept when* desktop uses 2048, and phones keep 1024 with a tighter frustum.
+- **R34 (P2) No screen effects.** There is no bloom on water and glass, and no vignette. *Accept when* desktop uses a single merged pass (bloom, SMAA, vignette) and phones get a CSS vignette with no extra GPU pass.
+
 **R1. Commits.** Round 4 work is committed on branch `real-republic-square`; nothing is pushed.
 
 **R18. Not tested on a real phone. Status: open.**

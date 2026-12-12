@@ -134,6 +134,19 @@ summary {
   height: 100%;
   display: block;
 }
+/* A lens vignette drawn by the compositor, so phones pay no GPU pass for it.
+   The top quality tier draws its own in the post-processing pass. */
+#scene.vignette::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at 50% 45%,
+    transparent 58%,
+    rgba(18, 16, 12, 0.32) 100%
+  );
+}
 .tag,
 .place,
 #hud {

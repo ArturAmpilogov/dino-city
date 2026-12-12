@@ -420,7 +420,18 @@ export function makeTyrannosaur() {
   g.userData.step = (x, z, dt) => {
     const distance = lastX === undefined ? 0 : Math.hypot(x - lastX, z - lastZ);
     if (distance < 2) {
+      const before = Math.floor(phase / Math.PI);
       phase += distance * 0.95;
+      // Each half stride puts a foot down; report it for dust and sound.
+      if (Math.floor(phase / Math.PI) !== before && amount > 0.25) {
+        const side = Math.floor(phase / Math.PI) % 2 ? 1 : -1,
+          yaw = g.rotation.y;
+        g.userData.onFootfall?.(
+          x + Math.cos(yaw) * side * 1.6,
+          z - Math.sin(yaw) * side * 1.6,
+          amount,
+        );
+      }
       const speed = distance / Math.max(dt, 0.001);
       const target = T.MathUtils.clamp(speed / 4, 0, 1);
       amount = T.MathUtils.damp(amount, target, target > amount ? 14 : 8, dt);

@@ -2,7 +2,27 @@ import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 export function plantStreetTrees(scene, sites) {
-  const foliage = new T.TextureLoader().load("/materials/foliage.webp");
+  // The cut-out's transparent pixels are white, and mipmaps average them into
+  // the leaves, which turns distant crowns silver. Fill them with leaf green.
+  const foliage = new T.TextureLoader().load("/materials/foliage.webp", (texture) => {
+    const image = texture.image,
+      canvas = document.createElement("canvas");
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const c = canvas.getContext("2d");
+    c.drawImage(image, 0, 0);
+    const pixels = c.getImageData(0, 0, canvas.width, canvas.height);
+    const d = pixels.data;
+    for (let i = 0; i < d.length; i += 4)
+      if (d[i + 3] < 200) {
+        d[i] = 88;
+        d[i + 1] = 104;
+        d[i + 2] = 52;
+      }
+    // Upload the pixel array itself: a canvas would premultiply the fill away.
+    texture.image = pixels;
+    texture.needsUpdate = true;
+  });
   foliage.colorSpace = T.SRGBColorSpace;
   const leaves = new T.MeshStandardMaterial({
     map: foliage,
@@ -11,6 +31,9 @@ export function plantStreetTrees(scene, sites) {
     alphaToCoverage: true,
     side: T.DoubleSide,
     roughness: 1,
+    color: 0x9fb08a,
+    // Sky reflections wash leaves out to yellow from above.
+    envMapIntensity: 0.4,
   });
   const bark = new T.MeshStandardMaterial({ color: 0x675643, roughness: 1 });
   const up = new T.Vector3(0, 1, 0),
@@ -52,10 +75,12 @@ export function plantStreetTrees(scene, sites) {
         -Math.sin(angle),
       ).normalize();
       const start = coords.length / 3;
+      // Darker than the photo so leaves stay green in full sun under the
+      // filmic tone map; tips catch light, the inner crown is in shade.
       const tint = new T.Color().setRGB(
-        0.63 + rand() * 0.3,
-        0.66 + rand() * 0.29,
-        0.6 + rand() * 0.25,
+        0.42 + rand() * 0.18,
+        0.5 + rand() * 0.2,
+        0.34 + rand() * 0.14,
       );
       for (const [u, v] of [
         [0, 0],
@@ -77,7 +102,8 @@ export function plantStreetTrees(scene, sites) {
           point.z * 0.55,
         ).normalize();
         normals.push(n.x, n.y, n.z);
-        colors.push(tint.r, tint.g, tint.b);
+        const lit = 0.62 + 0.38 * v;
+        colors.push(tint.r * lit, tint.g * lit, tint.b * lit);
         uv.push(u, v);
       }
       for (let half = 0; half < 2; half++) {

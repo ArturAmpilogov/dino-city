@@ -66,7 +66,7 @@ function fragments(b, id) {
   });
 }
 
-export function createDemolition(scene, buildings, material) {
+export function createDemolition(scene, buildings, material, onCollapse) {
   // Cut corners off a rectangular block using an eight-sided prism.
   const geometry = new T.CylinderGeometry(
     1,
@@ -125,6 +125,8 @@ export function createDemolition(scene, buildings, material) {
         impacts[slot] = { start: seconds, settled: false };
         buildings[id].destroyed = true;
         added = true;
+        // Effects only for buildings that fall now, not when a guest catches up.
+        if (!immediate && !newRound) onCollapse?.(buildings[id]);
       }
       const impact = impacts[slot];
       if (impact.settled) continue;
