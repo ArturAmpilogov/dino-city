@@ -771,7 +771,7 @@ export function render(
     }
     let blocked = false;
     if (!surveyView && !b.destroyed) {
-      blocked = eye.y < b.h && contains(b, eye.x, eye.z);
+      blocked = eye.y < (b.top ?? b.h) && contains(b, eye.x, eye.z);
       for (let i = 0; i < sightCount && !blocked; i++) {
         const t = sightTargets[i];
         blocked =

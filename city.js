@@ -1215,9 +1215,14 @@ export function buildCity(scene, { asphalt, paving, anisotropy }) {
       cut: 0,
     });
   });
-  const geometries = records.map((b, i) =>
-    buildingGeometry(b, data.buildings[i], i),
-  );
+  const geometries = records.map((b, i) => {
+    const g = buildingGeometry(b, data.buildings[i], i);
+    // Roofs and the spire rise above the wall top; the camera needs the peak.
+    g.computeBoundingBox();
+    // The clock tower has its own sight test, so keep it out of the roof.
+    b.top = b.tower ? b.h + 3 : g.boundingBox.max.y;
+    return g;
+  });
   const batch = new T.BatchedMesh(
     geometries.length,
     geometries.reduce((sum, g) => sum + g.attributes.position.count, 0),

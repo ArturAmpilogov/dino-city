@@ -168,9 +168,10 @@ export function crosses(b, ax, az, bx, bz, r = 0) {
 }
 
 // True when the building stands between an eye and what it looks at: the ray
-// is below the roof somewhere along its pass over the footprint.
+// is below the roof somewhere along its pass over the footprint. `top` is the
+// highest point including roofs, when known.
 export function blocksSight(b, ox, oy, oz, tx, ty, tz) {
   if (!clip(b, ox, oz, tx, tz)) return false;
   const rise = ty - oy;
-  return Math.min(oy + rise * span.enter, oy + rise * span.leave) < b.h;
+  return Math.min(oy + rise * span.enter, oy + rise * span.leave) < (b.top ?? b.h);
 }

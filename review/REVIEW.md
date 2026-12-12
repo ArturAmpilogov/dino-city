@@ -54,7 +54,7 @@ Status values: open, partly fixed, fixed (Codex claims), verified (Claude confir
 Frame rate, the quality-tier fallback and touch controls have only been checked in a desktop browser at phone size and in headless Chrome.
 
 **R20. Building heights are partly estimated. Status: partly fixed (P2).**
-The landmark ensemble now has approximate heights from photographs (`KNOWN` in `tools/build_map.py`); other buildings get floor counts from footprint area. Hipped roofs and the tower spire rise above `b.h`, which gameplay and the camera use as the wall top.
+The landmark ensemble now has approximate heights from photographs (`KNOWN` in `tools/build_map.py`); other buildings get floor counts from footprint area.
 
 **R22. Fountain jets are sprites. Status: open (P2).**
 They are crossed quads that pulse in waves; there is no splash or mist on the water.
