@@ -7,7 +7,7 @@ import { installRadialHaze, shadeCity, shadeGround } from "./shading.js";
 export const PLAY_RADIUS = 165;
 
 const STRIP = 256,
-  STRIPS = ["upper", "arcade", "shop", "modern", "plain", "clock", "column", "roof"],
+  STRIPS = ["upper", "arcade", "shop", "modern", "plain", "clock", "column", "roof", "loggia"],
   GUTTER = 3;
 
 // One facade tile per strip. Tiles repeat upward floor by floor, so a wall
@@ -22,21 +22,36 @@ function facadeAtlas(anisotropy) {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 4294967296;
   };
+  // Ashlar tuff: blocks of slightly different hue and size, as on the real
+  // facades, where pink, orange and grey stones sit side by side. The
+  // average stays near white so the per-building tint sets the colour.
+  const TUFF = [
+    [250, 236, 228],
+    [255, 230, 212],
+    [236, 232, 228],
+    [244, 222, 214],
+    [252, 240, 224],
+    [228, 214, 206],
+  ];
   function stone(x, courses) {
-    c.fillStyle = "#ece6dc";
+    c.fillStyle = "#d9d0c6";
     c.fillRect(x, 0, STRIP, STRIP);
     const rise = STRIP / courses;
-    for (let row = 0; row < courses; row++)
-      for (let col = -1; col < 4; col++) {
-        const shade = 214 + Math.floor(random() * 30);
-        c.fillStyle = `rgb(${shade},${shade - 4},${shade - 10})`;
-        c.fillRect(
-          Math.max(x, x + (col + (row % 2) * 0.5) * 64 + 1),
-          row * rise + 1,
-          62,
-          rise - 2,
-        );
+    for (let row = 0; row < courses; row++) {
+      let col = -((row * 37) % 48);
+      while (col < STRIP) {
+        const width = 40 + Math.floor(random() * 3) * 12,
+          [r, g, b] = TUFF[Math.floor(random() * TUFF.length)],
+          shade = 0.95 + random() * 0.07;
+        c.fillStyle = `rgb(${r * shade},${g * shade},${b * shade})`;
+        c.fillRect(Math.max(x, x + col + 1), row * rise + 1, Math.min(width - 2, STRIP - col - 1), rise - 2);
+        // Pitted tuff: a scatter of darker pores on every block.
+        c.fillStyle = "rgba(120,96,84,0.1)";
+        for (let k = 0; k < 6; k++)
+          c.fillRect(x + col + random() * width, row * rise + random() * rise, 2, 2);
+        col += width;
       }
+    }
     c.clearRect(x + STRIP, 0, STRIP, STRIP);
   }
   function glass(x, y, w, h) {
@@ -64,38 +79,44 @@ function facadeAtlas(anisotropy) {
   c.fillStyle = "#f4eee4";
   c.fillRect(x, 0, STRIP, 10);
 
+  // Ground arcade: one tall round arch per bay spanning two floors, with a
+  // two-level glazed screen set deep inside and a dark basalt plinth.
   x = at("arcade");
-  stone(x, 8);
-  c.fillStyle = "#f6f0e6";
+  stone(x, 10);
+  c.fillStyle = "#4b4644";
+  c.fillRect(x, 232, STRIP, 24);
+  c.fillStyle = "#c9bfb3";
   c.beginPath();
-  c.moveTo(x + 34, 256);
-  c.lineTo(x + 34, 122);
-  c.arc(x + 128, 122, 94, Math.PI, 0);
-  c.lineTo(x + 222, 256);
+  c.moveTo(x + 30, 232);
+  c.lineTo(x + 30, 104);
+  c.arc(x + 128, 104, 98, Math.PI, 0);
+  c.lineTo(x + 226, 232);
   c.fill();
   c.save();
   c.beginPath();
-  c.moveTo(x + 54, 256);
-  c.lineTo(x + 54, 122);
-  c.arc(x + 128, 122, 74, Math.PI, 0);
-  c.lineTo(x + 202, 256);
+  c.moveTo(x + 46, 232);
+  c.lineTo(x + 46, 104);
+  c.arc(x + 128, 104, 82, Math.PI, 0);
+  c.lineTo(x + 210, 232);
   c.clip();
-  glass(x + 54, 40, 148, 216);
-  c.fillStyle = "#1c242b";
-  c.fillRect(x + 54, 122, 148, 5);
-  c.fillRect(x + 126, 122, 5, 134);
+  glass(x + 46, 20, 164, 212);
+  c.fillStyle = "#1d2328";
+  c.fillRect(x + 46, 128, 164, 7);
+  c.fillRect(x + 46, 176, 164, 4);
+  for (const m of [86, 126, 166]) c.fillRect(x + m, 22, 4, 210);
   c.restore();
-  c.strokeStyle = "#cfc6b8";
+  // Voussoirs round the arch head.
+  c.strokeStyle = "#b5aa9c";
   c.lineWidth = 2;
-  for (let k = 0; k <= 8; k++) {
-    const a = Math.PI + (k * Math.PI) / 8;
+  for (let k = 0; k <= 12; k++) {
+    const a = Math.PI + (k * Math.PI) / 12;
     c.beginPath();
-    c.moveTo(x + 128 + 74 * Math.cos(a), 122 + 74 * Math.sin(a));
-    c.lineTo(x + 128 + 94 * Math.cos(a), 122 + 94 * Math.sin(a));
+    c.moveTo(x + 128 + 82 * Math.cos(a), 104 + 82 * Math.sin(a));
+    c.lineTo(x + 128 + 98 * Math.cos(a), 104 + 98 * Math.sin(a));
     c.stroke();
   }
-  c.fillStyle = "#f4eee4";
-  c.fillRect(x, 0, STRIP, 12);
+  c.fillStyle = "#f2ebe0";
+  c.fillRect(x, 0, STRIP, 8);
 
   x = at("shop");
   stone(x, 5);
@@ -161,25 +182,43 @@ function facadeAtlas(anisotropy) {
     c.fillRect(x + k * 32, 0, 32, STRIP);
   }
 
-  // Overlapping rows of tiles or sheet, light so the vertex tint sets the colour.
+  // Standing-seam sheet metal, light so the vertex tint sets the colour.
   x = at("roof");
-  c.save();
-  c.beginPath();
-  c.rect(x, 0, STRIP, STRIP);
-  c.clip();
-  for (let row = 0; row < 8; row++) {
-    const y = row * 32,
-      lap = c.createLinearGradient(0, y, 0, y + 32);
-    lap.addColorStop(0, "#f1ece6");
-    lap.addColorStop(0.8, "#d2cac1");
-    lap.addColorStop(1, "#8f877f");
-    c.fillStyle = lap;
-    c.fillRect(x, y, STRIP, 32);
-    c.fillStyle = "#a69d94";
-    for (let col = -1; col < 8; col++)
-      c.fillRect(x + col * 32 + (row % 2) * 16, y, 2, 30);
+  c.fillStyle = "#e9e9e6";
+  c.fillRect(x, 0, STRIP, STRIP);
+  for (let col = 0; col < 8; col++) {
+    const sheet = c.createLinearGradient(x + col * 32, 0, x + col * 32 + 32, 0);
+    sheet.addColorStop(0, "#dcdcd8");
+    sheet.addColorStop(0.5, "#f1f1ee");
+    sheet.addColorStop(1, "#d4d4d0");
+    c.fillStyle = sheet;
+    c.fillRect(x + col * 32, 0, 32, STRIP);
+    c.fillStyle = "#9c9d9a";
+    c.fillRect(x + col * 32, 0, 2, STRIP);
   }
-  c.restore();
+
+  // Top-floor loggia: half columns at the bay edges, a shaded recess behind,
+  // and a window in its back wall.
+  x = at("loggia");
+  stone(x, 6);
+  c.fillStyle = "#6d625b";
+  c.fillRect(x + 34, 30, 188, 208);
+  c.fillStyle = "#544a45";
+  c.fillRect(x + 34, 30, 188, 26);
+  glass(x + 84, 78, 88, 150);
+  c.fillStyle = "#3c3430";
+  c.fillRect(x + 126, 78, 4, 150);
+  for (const edge of [0, 222]) {
+    const shaft = c.createLinearGradient(x + edge, 0, x + edge + 34, 0);
+    shaft.addColorStop(0, "#d2c8ba");
+    shaft.addColorStop(0.45, "#f7f1e7");
+    shaft.addColorStop(1, "#c2b6a6");
+    c.fillStyle = shaft;
+    c.fillRect(x + edge, 30, 34, 208);
+  }
+  c.fillStyle = "#efe7db";
+  c.fillRect(x, 0, STRIP, 30);
+  c.fillRect(x, 238, STRIP, 18);
 
   // Relief and gloss are derived from the painting: dark means recessed, and
   // the blue-grey of the panes marks glass.
@@ -228,14 +267,15 @@ function facadeAtlas(anisotropy) {
 }
 
 const STYLES = {
-  tuff: { ground: "arcade", upper: "upper", first: 6.2, floor: 4.1, bay: 4.4 },
-  cream: { ground: "arcade", upper: "upper", first: 6.2, floor: 3.6, bay: 4.4 },
+  // The tuff ensemble has a two-storey arcade at street level.
+  tuff: { ground: "arcade", upper: "upper", first: 9.2, floor: 4.0, bay: 5.2 },
+  cream: { ground: "arcade", upper: "upper", first: 9.2, floor: 3.8, bay: 5.2 },
   modern: { ground: "modern", upper: "modern", first: 4, floor: 3.5, bay: 3.6 },
   city: { ground: "shop", upper: "upper", first: 4.3, floor: 3.3, bay: 3.4 },
 };
 const TONES = {
-  tuff: [0xdba48e],
-  cream: [0xeadfc8],
+  tuff: [0xcaa391, 0xc49a88],
+  cream: [0xe6d4b0],
   modern: [0xb9c7d0, 0xc9cdc8, 0xa9bac6],
   city: [0xd3bda8, 0xdcc9b2, 0xc4a995, 0xd6ad99, 0xcbbbad, 0xbfa590],
 };
@@ -422,7 +462,7 @@ const PORCHES = {
   // History Museum and National Gallery, a colonnade toward the fountains.
   gallery: {
     target: [78, -65], minLength: 20, slack: 10,
-    depth: 3.2, margin: 3, pitch: 3.6, storeys: 2, arches: false,
+    depth: 3.2, margin: 3, pitch: 5.2, storeys: 2, arches: true,
   },
   // Government House, tall arches toward the oval.
   government: {
@@ -430,7 +470,8 @@ const PORCHES = {
     depth: 3.6, margin: 1.4, pitch: 5.4, storeys: 2, arches: true,
   },
 };
-const ROOF_TONES = [0xa0614d, 0x8c9397, 0x96584a, 0x7d878c, 0xab7058];
+// Pale grey sheet metal, as on the roofs round the square.
+const ROOF_TONES = [0xb8bcbd, 0xa8adb0, 0xc3c5c2, 0x9ea4a7, 0xb2b1ab];
 
 // Edges whose outside faces a point, the nearest and any within slack of it.
 function facingEdges(b, [tx, tz], minLength, slack) {
@@ -501,7 +542,9 @@ function buildingGeometry(b, source, order) {
     eave = top - 0.7,
     stone = source.s !== "modern",
     grand = source.k === "gallery",
-    storey = (eave - style.first) / Math.max(1, source.l - 1);
+    storey = (eave - style.first) / Math.max(1, source.l - 1),
+    // The ensemble round the square ends in a colonnaded top floor.
+    loggia = (source.s === "tuff" || source.s === "cream") && source.l >= 4;
   const v2 = (x, z) => new T.Vector2(x, z);
   // The outline pushed outward, mitred at the corners, for ledges.
   function pushed(by) {
@@ -564,10 +607,14 @@ function buildingGeometry(b, source, order) {
         sz = az + ((bz - az) * bay) / bays,
         ex = ax + ((bx - ax) * (bay + 1)) / bays,
         ez = az + ((bz - az) * (bay + 1)) / bays;
-      out.wall(
-        ex, ez, sx, sz, y0, eave,
-        windowed ? style.upper : "plain", v0, source.l - 1, nx, nz,
-      );
+      if (loggia && windowed && eave - storey > y0 + 1) {
+        out.wall(ex, ez, sx, sz, y0, eave - storey, style.upper, v0, source.l - 2, nx, nz);
+        out.wall(ex, ez, sx, sz, eave - storey, eave, "loggia", 0, 1, nx, nz);
+      } else
+        out.wall(
+          ex, ez, sx, sz, y0, eave,
+          windowed ? style.upper : "plain", v0, source.l - 1, nx, nz,
+        );
     }
   }
   // A loggia on one edge: piers at the ends, a recessed back wall with doors,
@@ -793,7 +840,7 @@ function buildingGeometry(b, source, order) {
       out.face(points, hint, "roof", 1.4);
     });
   } else {
-    out.tone(stone ? 0x8a7f76 : 0x777c80);
+    out.tone(stone ? 0x9c9a95 : 0x878c90);
     out.cap(cornice, roofY);
   }
   if (stone && !hipped) {
@@ -831,6 +878,41 @@ function buildingGeometry(b, source, order) {
     }
   }
 
+  if (grand) {
+    // The History Museum and Gallery rise in a stepped central block above
+    // the arcades, with a low hipped top.
+    const { ux, uz } = axis,
+      cx = (axis.s0 + axis.s1) / 2,
+      cw = (axis.w0 + axis.w1) / 2,
+      mx = ux * cx - uz * cw,
+      mz = uz * cx + ux * cw,
+      hu = (axis.s1 - axis.s0) * 0.2,
+      hv = (axis.w1 - axis.w0) * 0.26;
+    const ring = (grow) =>
+      [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([s, w]) =>
+        v2(mx + ux * s * (hu + grow) - uz * w * (hv + grow), mz + uz * s * (hu + grow) + ux * w * (hv + grow)),
+      );
+    const base = roofY + 1.4,
+      upper = base + 8.4;
+    out.tone(tone);
+    prism(ring(0.9), roofY, base, "plain", 0.4);
+    prism(ring(0), base, upper, "upper", 2, false);
+    out.tone(tone, 0.8);
+    out.cap(ring(0), upper, -1);
+    out.tone(tone, 1.1);
+    prism(ring(0.7), upper, upper + 0.9, "plain", 0.3);
+    out.tone(ROOF_TONES[1]);
+    const peak = upper + 0.9 + Math.min(3, hv * 0.35),
+      top = ring(0.7);
+    top.forEach((p, i) => {
+      const q = top[(i + 1) % 4],
+        length = Math.hypot(q.x - p.x, q.y - p.y);
+      const hint = [(q.y - p.y) / length, 1, -(q.x - p.x) / length];
+      out.face([p.x, upper + 0.9, p.y, q.x, upper + 0.9, q.y, mx + (q.x - mx) * 0.35, peak, mz + (q.y - mz) * 0.35, mx + (p.x - mx) * 0.35, peak, mz + (p.y - mz) * 0.35], hint, "roof", 1.4);
+    });
+    out.cap(ring(0.7).map((p) => v2(mx + (p.x - mx) * 0.35, mz + (p.y - mz) * 0.35)), peak);
+  }
+
   if (source.tower) {
     // Government House clock tower, on the corner nearest the fountains.
     let cx = 0,
@@ -856,38 +938,44 @@ function buildingGeometry(b, source, order) {
     out.tone(tone);
     prism(square(half), roofY, dial, "plain", 2, false);
     prism(square(half), dial, crown, "clock", 1, false);
-    // Ledge, a hipped cap, an arched lantern and a spire.
+    // An open belvedere crowns the tower: corner piers and paired columns
+    // under a flat entablature, with the flagpole above, as on the real one.
     const ledge = square(half + 0.5),
-      cap = crown + 0.6,
-      neck = cap + 3.2,
-      lantern = 1.4,
-      lanternTop = neck + 2.6;
+      open = crown + 0.6,
+      lintel = open + 5.2,
+      slab = lintel + 1.1;
     out.tone(tone, 0.8);
     square(half).forEach((p, i) => {
       const q = square(half)[(i + 1) % 4];
       out.cap([p, q, ledge[(i + 1) % 4], ledge[i]], crown, -1);
     });
     out.tone(tone, 1.1);
-    prism(ledge, crown, cap, "plain", 0.3, false);
-    const roofs = ROOF_TONES[1];
-    const pyramid = (ring, y0, inner, y1) => {
-      ring.forEach((p, i) => {
-        const q = ring[(i + 1) % 4],
-          length = Math.hypot(q.x - p.x, q.y - p.y);
-        const hint = [(q.y - p.y) / length, 1, -(q.x - p.x) / length];
-        const points = [p.x, y0, p.y, q.x, y0, q.y];
-        if (inner) points.push(inner[(i + 1) % 4].x, y1, inner[(i + 1) % 4].y, inner[i].x, y1, inner[i].y);
-        else points.push(cx, y1, cz);
-        out.face(points, hint, "roof", 1);
-      });
-    };
-    out.tone(roofs);
-    pyramid(ledge, cap, square(lantern), neck);
+    prism(ledge, crown, open, "plain", 0.3);
+    // The floor inside the belvedere is in shade.
+    out.tone(tone, 0.55);
+    prism(square(half - 1.4), open, lintel, "plain", 1, false);
     out.tone(tone, 1.05);
-    prism(square(lantern), neck, lanternTop, "arcade", 1, false);
-    out.tone(roofs, 0.9);
-    pyramid(square(lantern + 0.3), lanternTop, null, lanternTop + 6);
-    b.tower = { x: cx, z: cz, y: crown, half };
+    const span = 2 * half;
+    for (let side = 0; side < 4; side++) {
+      const corners = square(half - 0.2),
+        p = corners[side],
+        q = corners[(side + 1) % 4];
+      for (let k = 0; k <= 4; k++) {
+        const t = k / 4,
+          px = p.x + (q.x - p.x) * t,
+          pz = p.y + (q.y - p.y) * t;
+        if (k === 0 || k === 4) box(px, pz, 1, 0, 0.5, 0.5, open, lintel, false);
+        else out.column(px, pz, open, lintel, 0.26 * (span / 8.4), 8);
+      }
+    }
+    prism(square(half + 0.1), lintel, slab, "plain", 0.3, false);
+    out.tone(tone, 0.85);
+    out.cap(square(half + 0.1), lintel, -1);
+    out.tone(tone, 1.1);
+    prism(square(half + 0.55), slab, slab + 0.45, "plain", 0.2);
+    out.tone(0xd9d9d6);
+    out.column(cx, cz, slab + 0.45, slab + 14, 0.12, 6);
+    b.tower = { x: cx, z: cz, y: slab + 0.45, half };
   }
   return out.build();
 }
@@ -982,70 +1070,136 @@ function ribbon(points, width, y) {
   return g;
 }
 
-// The paved oval in the middle of the square: bands of coloured stone, inlaid
-// as geometry so the edges stay sharp under the camera.
-function plazaGeometry() {
-  const axis = new T.Vector2(0.7, 0.71).normalize(),
-    across = new T.Vector2(axis.y, -axis.x),
-    centre = new T.Vector2(-5.5, 7.3),
-    halfWidth = 19,
-    straight = 38;
-  const place = (along, side) =>
-    new T.Vector2(
-      centre.x + axis.x * along + across.x * side,
-      centre.y + axis.y * along + across.y * side,
-    );
-  const stadium = (inset) =>
-    Array.from({ length: 56 }, (_, k) => {
-      const a = ((k + 0.5) / 56) * Math.PI * 2,
-        end = Math.cos(a) >= 0 ? 1 : -1,
-        r = halfWidth - inset;
-      return place(end * straight + r * Math.cos(a), r * Math.sin(a));
-    });
-  const out = geometryWriter();
-  const bands = [
-    [0, 0xb9ada0],
-    [1.2, 0x8c5148],
-    [2.4, 0xe2d2b6],
-    [5.2, 0xa8685b],
-    [6.4, 0xd8c4a2],
-    [9.6, 0x7f4f48],
-    [10.6, 0xe6d8bf],
-  ];
-  bands.forEach(([inset, color], i) => {
-    const outer = stadium(inset);
-    out.tone(color);
-    if (i === bands.length - 1) return out.cap(outer, 0.07);
-    const inner = stadium(bands[i + 1][0]);
-    for (let k = 0; k < outer.length; k++) {
-      const n = (k + 1) % outer.length;
-      out.cap([outer[k], outer[n], inner[n], inner[k]], 0.07);
+// The stone oval in the middle of the square. It is pale granite with a
+// basalt pattern laid like an Armenian rug: a dark border, then a lattice of
+// lozenges with larger medallions down the middle, as seen from above.
+const OVAL = { centre: [-5.5, 7.3], axis: [0.7, 0.71], halfWidth: 19, straight: 38 };
+
+function ovalRug(anisotropy) {
+  const { halfWidth: hw, straight } = OVAL,
+    length = 2 * (straight + hw),
+    scale = 18, // pixels per metre
+    canvas = document.createElement("canvas");
+  canvas.width = Math.ceil(length * scale);
+  canvas.height = Math.ceil(2 * hw * scale);
+  const c = canvas.getContext("2d"),
+    W = canvas.width,
+    H = canvas.height;
+  // A stadium path inset by d metres, in canvas pixels.
+  const stadium = (d) => {
+    const r = (hw - d) * scale;
+    c.beginPath();
+    c.moveTo(hw * scale, d * scale);
+    c.lineTo(W - hw * scale, d * scale);
+    c.arc(W - hw * scale, H / 2, r, -Math.PI / 2, Math.PI / 2);
+    c.lineTo(hw * scale, H - d * scale);
+    c.arc(hw * scale, H / 2, r, Math.PI / 2, Math.PI * 1.5);
+    c.closePath();
+  };
+  let seed = 913;
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  // Granite slabs, a metre and a half by one, each a slightly different
+  // grey, with tight joints that only read up close.
+  c.fillStyle = "#7f7b77";
+  c.fillRect(0, 0, W, H);
+  for (let y = 0; y < H; y += scale) {
+    const offset = (y / scale) % 2 ? scale * 0.75 : 0;
+    for (let x = -offset; x < W; x += scale * 1.5) {
+      const g = 138 + Math.floor(random() * 14);
+      c.fillStyle = `rgb(${g + 3},${g},${g - 4})`;
+      c.fillRect(x + 0.5, y + 0.5, scale * 1.5 - 1, scale - 1);
     }
-  });
-  // Medallions along the middle, like the knots of a carpet.
-  for (let m = -3; m <= 3; m++)
-    for (const [radius, color, lift, sides] of [
-      [6.2, 0x8c5148, 0.075, 8],
-      [5.1, 0xd8c4a2, 0.08, 8],
-      [3.4, 0xa8685b, 0.085, 4],
-      [1.5, 0xefe3cb, 0.09, 12],
+  }
+  const basalt = "#55524f",
+    tuff = "#a8806f",
+    light = "#aaa498";
+  // Border: basalt, a pale band, then a thin tuff line.
+  c.lineJoin = "round";
+  for (const [inset, width, colour] of [
+    [0.9, 1.8, basalt],
+    [3.1, 0.5, tuff],
+    [4.2, 0.35, basalt],
+  ]) {
+    stadium(inset);
+    c.lineWidth = width * scale;
+    c.strokeStyle = colour;
+    c.stroke();
+  }
+  c.save();
+  stadium(4.6);
+  c.clip();
+  // Lattice of lozenges over the field.
+  const cellX = 7.6 * scale,
+    cellY = 5.4 * scale;
+  c.strokeStyle = basalt;
+  c.lineWidth = 0.55 * scale;
+  for (let k = -12; k < 30; k++) {
+    c.beginPath();
+    c.moveTo(k * cellX, 0);
+    c.lineTo(k * cellX + (H / cellY) * cellX, H);
+    c.moveTo(k * cellX, H);
+    c.lineTo(k * cellX + (H / cellY) * cellX, 0);
+    c.stroke();
+  }
+  // Medallions down the long axis: a basalt lozenge, a tuff ring, a pale heart.
+  const mid = H / 2;
+  for (let along = -3; along <= 3; along++) {
+    const x = W / 2 + along * 2 * cellX;
+    for (const [grow, colour] of [
+      [1.0, basalt],
+      [0.78, tuff],
+      [0.56, light],
+      [0.3, basalt],
     ]) {
-      out.tone(color);
-      out.cap(
-        Array.from({ length: sides }, (_, k) => {
-          const a = (k / sides) * Math.PI * 2;
-          return place(m * 13 + radius * Math.cos(a), radius * Math.sin(a));
-        }),
-        lift,
-      );
+      c.fillStyle = colour;
+      c.beginPath();
+      c.moveTo(x, mid - cellY * grow * 1.4);
+      c.lineTo(x + cellX * grow, mid);
+      c.lineTo(x, mid + cellY * grow * 1.4);
+      c.lineTo(x - cellX * grow, mid);
+      c.closePath();
+      c.fill();
     }
-  const g = out.build();
-  for (let i = 0; i < g.attributes.uv.count; i++)
-    g.attributes.uv.setXY(
-      i,
-      g.attributes.position.getX(i) / 5,
-      g.attributes.position.getZ(i) / 5,
+  }
+  c.restore();
+  const texture = new T.CanvasTexture(canvas);
+  texture.colorSpace = T.SRGBColorSpace;
+  texture.anisotropy = anisotropy;
+  return texture;
+}
+
+function plazaGeometry() {
+  const { halfWidth, straight } = OVAL,
+    axis = new T.Vector2(...OVAL.axis).normalize(),
+    across = new T.Vector2(axis.y, -axis.x),
+    centre = new T.Vector2(...OVAL.centre);
+  const ring = [],
+    local = [];
+  for (let k = 0; k < 96; k++) {
+    const a = ((k + 0.5) / 96) * Math.PI * 2,
+      end = Math.cos(a) >= 0 ? 1 : -1,
+      along = end * straight + halfWidth * Math.cos(a),
+      side = halfWidth * Math.sin(a);
+    local.push([along, side]);
+    ring.push(
+      new T.Vector2(
+        centre.x + axis.x * along + across.x * side,
+        centre.y + axis.y * along + across.y * side,
+      ),
     );
+  }
+  const out = geometryWriter();
+  out.tone(0xffffff);
+  out.cap(ring, 0.07);
+  const g = out.build(),
+    length = straight + halfWidth;
+  // Map the rug across the stadium: u along the axis, v across it.
+  local.forEach(([along, side], i) =>
+    g.attributes.uv.setXY(i, (along + length) / (2 * length), 1 - (side + halfWidth) / (2 * halfWidth)),
+  );
   return g;
 }
 
@@ -1066,8 +1220,8 @@ export function buildCity(scene, { asphalt, paving, anisotropy }) {
     disc,
     new T.MeshStandardMaterial({ map: paving, roughness: 0.94 }),
   );
-  // The paving photograph is dark; lift it to sunlit granite.
-  ground.material.color.setRGB(3.3, 3.3, 3.4);
+  // The paving photograph is dark and warm; lift it to sunlit grey granite.
+  ground.material.color.setRGB(1.85, 2.05, 2.45);
   shadeGround(ground.material, 1, "paving");
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
@@ -1094,14 +1248,9 @@ export function buildCity(scene, { asphalt, paving, anisotropy }) {
 
   const plaza = new T.Mesh(
     plazaGeometry(),
-    new T.MeshStandardMaterial({
-      map: paving,
-      vertexColors: true,
-      roughness: 0.8,
-    }),
+    new T.MeshStandardMaterial({ map: ovalRug(anisotropy), roughness: 0.72 }),
   );
-  plaza.material.color.setRGB(3.6, 3.5, 3.4);
-  shadeGround(plaza.material, 0.5, "plaza");
+  shadeGround(plaza.material, 0.45, "plaza");
   plaza.receiveShadow = true;
   scene.add(plaza);
 

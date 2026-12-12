@@ -5,7 +5,8 @@ import { makeTyrannosaur } from "./dinosaur.js";
 import { buildCity, PLAY_RADIUS } from "./city.js";
 import mapData from "./map-data.json";
 import { furnishStreets } from "./street-furniture.js";
-import { blocksSight, contains, prepare } from "./footprint.js";
+import { parkCars } from "./parked-cars.js";
+import { blocksSight, contains, near, prepare } from "./footprint.js";
 import { createEffects } from "./effects.js";
 import * as T from "three";
 
@@ -73,7 +74,7 @@ const asphalt = surface("asphalt"),
 // Sky fill from above, warm bounce from the tuff paving below; the sun does
 // the modelling, so facades read in light and shade.
 scene.add(new T.HemisphereLight(0xe4ecf5, 0xa08a74, 0.85));
-const sun = new T.DirectionalLight(0xfff0dc, 3.6);
+const sun = new T.DirectionalLight(0xfff0dc, 3.1);
 sun.position.set(-45, 80, 40);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
@@ -180,6 +181,25 @@ const city = buildCity(scene, {
   anisotropy: Math.min(4, renderer.capabilities.getMaxAnisotropy()),
 });
 furnishStreets(scene, mapData, { reach: PLAY_RADIUS + 20 });
+// Parked cars fill the ring round the oval and the kerbs, as in photos of the
+// square. They keep off buildings, basins, the stone oval and the spot where
+// the dinosaur starts.
+const ovalAxis = new T.Vector2(0.7, 0.71).normalize();
+function onOval(x, z, r) {
+  const dx = x + 5.5,
+    dz = z - 7.3,
+    along = Math.abs(dx * ovalAxis.x + dz * ovalAxis.y),
+    side = dx * ovalAxis.y - dz * ovalAxis.x;
+  return Math.hypot(Math.max(0, along - 38), side) < 19 + r + 0.6;
+}
+const parked = parkCars(scene, mapData, {
+  reach: PLAY_RADIUS - 5,
+  blocked: (x, z, r) =>
+    onOval(x, z, r) ||
+    Math.hypot(x - 10, z - 10) < 16 ||
+    city.all.some((b) => near(b, x, z, r + 0.4)) ||
+    city.fixed.some((b) => near(b, x, z, r + 0.6)),
+});
 export const buildings = city.buildings,
   fixed = city.fixed;
 export { PLAY_RADIUS };
@@ -593,12 +613,16 @@ const darts = vans.map(() => {
 });
 
 // Read effect lifetimes from the host snapshot. Repeated snapshots are idempotent.
-let lastStomp = 0;
+let lastStomp = 0,
+  wasActive = false;
 const lastDarts = [0, 0, 0];
 export function showCombatEffects(active, dinosaur, crews) {
   // Snapshots repeat, so fire one-off effects on the rising edge of a flash.
+  if (active && !wasActive) parked.reset();
+  wasActive = active;
   if (active && dinosaur.impact && dinosaur.flash > lastStomp + 0.01) {
     effects.stomp(dinosaur.impact.x, dinosaur.impact.z);
+    parked.crush(dinosaur.impact.x, dinosaur.impact.z, 4);
     effects.shake(0.45);
   }
   lastStomp = active ? dinosaur.flash : 0;
@@ -680,6 +704,7 @@ function setTier(next) {
     sun.shadow.map?.dispose();
     sun.shadow.map = null;
   }
+  for (const car of parked.meshes) car.castShadow = quality.crowns;
   for (const crown of crowns) {
     crown.castShadow = quality.crowns;
     // Alpha to coverage needs a multisampled target. The post-processing
