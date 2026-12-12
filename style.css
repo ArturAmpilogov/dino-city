@@ -221,9 +221,7 @@ footer {
   h1 br:after {
     content: " ";
   }
-  body.playing #view {
-    min-height: 70svh;
-  }
+
   footer {
     font-size: 8px;
   }
@@ -240,4 +238,116 @@ footer {
   header span {
     font-size: 9px;
   }
+}
+
+#survey {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  background: #19201ced;
+  color: #f2f3e9;
+  font-size: 12px;
+}
+.playing #survey {
+  display: none;
+}
+
+#skip {
+  position: absolute;
+  right: 16px;
+  top: 16px;
+  background: #19201ced;
+  font-size: 12px;
+}
+
+#exit-round {
+  display: none;
+}
+#stick,
+#action {
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  border: 1px solid #f1f6d978;
+  border-radius: 50%;
+  background: #19201cc9;
+  display: grid;
+  place-items: center;
+}
+#stick {
+  width: 104px;
+  height: 104px;
+}
+#thumb {
+  width: 42px;
+  height: 42px;
+  background: #d9e2c9d9;
+  border: 2px solid #f2f3e9;
+  border-radius: 50%;
+  pointer-events: none;
+}
+#action {
+  width: 78px;
+  height: 78px;
+  padding: 0;
+  color: var(--lime);
+}
+#action.held {
+  background: var(--lime);
+  color: #19201c;
+}
+#touch {
+  left: max(18px, env(safe-area-inset-left));
+  right: max(18px, env(safe-area-inset-right));
+  bottom: max(20px, env(safe-area-inset-bottom));
+  align-items: center;
+}
+@media (max-width: 740px), (pointer: coarse) {
+  body.playing {
+    overflow: hidden;
+  }
+  body.playing #view {
+    position: fixed;
+    inset: 0;
+    height: 100dvh;
+    min-height: 0;
+    z-index: 2;
+    touch-action: none;
+  }
+  body.playing :is(header, aside, footer) {
+    display: none;
+  }
+  body.playing #exit-round {
+    display: block;
+    position: absolute;
+    right: 16px;
+    top: 14px;
+    background: #19201cef;
+    font-size: 12px;
+  }
+  body.playing #skip {
+    top: 68px;
+  }
+}
+
+#sound {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  background: #19201cef;
+  font-size: 12px;
+}
+@media (pointer: coarse) {
+  body.playing #sound {
+    bottom: auto;
+    top: 72px;
+  }
+  body.playing #view:has(#skip:not([hidden])) #sound {
+    top: 122px;
+  }
+}
+
+footer a {
+  color: inherit;
 }

@@ -15,24 +15,34 @@
       <section id="view" aria-label="Republic Square arena">
         <div id="scene"></div>
         <div class="tag"><b></b> <span id="mode">ARENA PREVIEW</span></div>
+        <button id="survey" aria-pressed="false">District view</button>
+        <button id="sound" aria-pressed="true">Mute sound</button>
         <div class="place">YEREVAN <i>/</i> ARMENIA</div>
+        <button id="skip" hidden>Skip intro</button>
+        <button id="exit-round">Leave arena</button>
         <div id="hud" hidden></div>
         <div id="touch" hidden>
-          <div>
-            <button data-key="w">↑</button><br /><button data-key="a">←</button
-            ><button data-key="s">↓</button><button data-key="d">→</button>
+          <div id="stick" aria-label="Movement thumbstick">
+            <span id="thumb"></span>
           </div>
-          <button data-key=" ">Action</button>
+          <button id="action">Stomp</button>
         </div>
       </section>
       <aside>
         <div class="eyebrow">BATTLEGROUND 01</div>
         <h1>Republic <br />Square<span>.</span></h1>
         <p class="intro">
-          Two crushed minibuses. One furious dinosaur. The vets have 90 seconds.
+          Two crushed <span id="prop-name">minibuses</span>. One furious
+          dinosaur. The vets have 90 seconds.
         </p>
         <hr />
         <div id="lobby">
+          <label for="prop">UNDERFOOT</label>
+          <select id="prop">
+            <option value="minibus">Yellow minibuses</option>
+            <option value="taxi">Taxis</option>
+            <option value="scooter">Electric scooters</option>
+          </select>
           <label for="role">YOUR ROLE</label
           ><select id="role">
             <option value="dino">Dinosaur</option>
@@ -62,7 +72,14 @@
     </main>
     <footer>
       <span>DC &nbsp;/&nbsp; FIELD OPERATIONS</span
-      ><span>01 &nbsp; REPUBLIC SQUARE</span>
+      ><span>01 &nbsp; REPUBLIC SQUARE</span
+      ><span
+        >Map data ©
+        <a href="https://www.openstreetmap.org/copyright" rel="noopener"
+          >OpenStreetMap</a
+        >
+        contributors</span
+      >
     </footer>
     <script type="module" src="/game.js"></script>
   </body>

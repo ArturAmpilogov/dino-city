@@ -1,0 +1,161 @@
+"""Convert the OpenStreetMap extract in tools/osm/ into map-data.json.
+
+Coordinates become metres east (x) and south (z) of the centre of Republic
+Square, Yerevan. Run from the repository root: python3 tools/build_map.py
+Map data (c) OpenStreetMap contributors, ODbL.
+"""
+import json
+import math
+
+LAT, LON = 40.17772, 44.51262
+DRAW = 255  # buildings farther than this are never visible through the fog
+MX = 111320 * math.cos(math.radians(LAT))
+MZ = 110574
+
+features = json.load(open("tools/osm/features.json"))["elements"]
+relations = json.load(open("tools/osm/relations.json"))["elements"]
+
+
+def local(p):
+    return ((p["lon"] - LON) * MX, -(p["lat"] - LAT) * MZ)
+
+
+def signed_area(pts):
+    return sum(
+        pts[i][0] * pts[(i + 1) % len(pts)][1] - pts[(i + 1) % len(pts)][0] * pts[i][1]
+        for i in range(len(pts))
+    ) / 2
+
+
+def centroid(pts):
+    return (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
+
+
+def simplify(pts, tolerance, closed):
+    """Douglas-Peucker. A closed ring is split at its two most distant points."""
+    def reduce(line):
+        if len(line) < 3:
+            return line
+        (ax, az), (bx, bz) = line[0], line[-1]
+        length = math.hypot(bx - ax, bz - az) or 1e-9
+        worst, index = 0, 0
+        for i in range(1, len(line) - 1):
+            d = abs((bx - ax) * (az - line[i][1]) - (ax - line[i][0]) * (bz - az)) / length
+            if d > worst:
+                worst, index = d, i
+        if worst <= tolerance:
+            return [line[0], line[-1]]
+        return reduce(line[: index + 1])[:-1] + reduce(line[index:])
+    if not closed:
+        return reduce(pts)
+    far = max(range(len(pts)), key=lambda i: math.dist(pts[0], pts[i]))
+    return reduce(pts[: far + 1])[:-1] + reduce(pts[far:] + [pts[0]])[:-1]
+
+
+def ring(points):
+    pts = [local(p) for p in points]
+    if pts[0] == pts[-1]:
+        pts.pop()
+    return pts
+
+
+def stitch(ways):
+    """Join a relation's outer ways into closed rings by matching endpoints."""
+    lines = [[local(p) for p in w] for w in ways]
+    rings = []
+    while lines:
+        line = lines.pop()
+        while math.dist(line[0], line[-1]) > 0.01:
+            for i, other in enumerate(lines):
+                if math.dist(other[0], line[-1]) < 0.01:
+                    line += lines.pop(i)[1:]
+                    break
+                if math.dist(other[-1], line[-1]) < 0.01:
+                    line += lines.pop(i)[-2::-1]
+                    break
+            else:
+                break
+        if len(line) > 3 and math.dist(line[0], line[-1]) < 0.01:
+            rings.append(line[:-1])
+    return rings
+
+
+def flat(pts):
+    return [round(v, 1) for p in pts for v in p]
+
+
+# Stone of the ensemble around the square, by OpenStreetMap id.
+PINK_TUFF = {31664493, 482593803, 31624091, 31854855, 531981199, 416538093}
+CREAM = {2983284}
+TOWER = 31664493  # Government House carries the clock tower
+
+buildings = []
+
+
+def add_building(osm_id, pts, tags):
+    if abs(signed_area(pts)) < 30 or tags.get("building") == "roof":
+        return
+    if signed_area(pts) < 0:
+        pts.reverse()
+    pts = simplify(pts, 0.35, True)
+    if len(pts) < 3 or math.hypot(*centroid(pts)) > DRAW:
+        return
+    try:
+        levels = max(1, round(float(tags.get("building:levels", ""))))
+    except ValueError:
+        levels = 5 if osm_id in PINK_TUFF else 3
+    style = (
+        "tuff" if osm_id in PINK_TUFF
+        else "cream" if osm_id in CREAM
+        else "modern" if levels >= 10
+        else "city"
+    )
+    entry = {"p": flat(pts), "l": levels, "s": style}
+    if osm_id == TOWER:
+        entry["tower"] = True
+    name = tags.get("name:en")
+    if name:
+        entry["n"] = name
+    buildings.append(entry)
+
+
+roads, water, green, trees = [], [], [], []
+WIDTH = {"primary": 12, "primary_link": 7, "secondary": 11, "tertiary": 9,
+         "residential": 7, "pedestrian": 6, "service": 4}
+
+for e in features:
+    tags = e.get("tags", {})
+    if e["type"] == "node":
+        if tags.get("natural") == "tree":
+            x, z = local(e)
+            if math.hypot(x, z) < 215:
+                trees += [round(x, 1), round(z, 1)]
+        continue
+    if e["type"] != "way":
+        continue
+    if "building" in tags:
+        add_building(e["id"], ring(e["geometry"]), tags)
+    elif tags.get("highway") in WIDTH:
+        pts = simplify([local(p) for p in e["geometry"]], 0.4, False)
+        if min(math.hypot(*p) for p in pts) < DRAW:
+            roads.append({"w": WIDTH[tags["highway"]], "p": flat(pts)})
+    elif tags.get("amenity") == "fountain":
+        water.append(flat(simplify(ring(e["geometry"]), 0.25, True)))
+    elif tags.get("landuse") == "grass" or tags.get("leisure") in ("park", "garden"):
+        pts = ring(e["geometry"])
+        if len(pts) > 2 and math.hypot(*centroid(pts)) < DRAW:
+            green.append(flat(simplify(pts, 0.4, True)))
+
+for r in relations:
+    outers = [m["geometry"] for m in r["members"] if m["role"] == "outer" and "geometry" in m]
+    for pts in stitch(outers):
+        add_building(r["id"], pts, r["tags"])
+
+buildings.sort(key=lambda b: math.hypot(*centroid(list(zip(b["p"][::2], b["p"][1::2])))))
+json.dump(
+    {"buildings": buildings, "roads": roads, "water": water, "green": green, "trees": trees},
+    open("map-data.json", "w"),
+    separators=(",", ":"),
+)
+print(len(buildings), "buildings,", len(roads), "roads,", len(water), "fountains,",
+      len(green), "greens,", len(trees) // 2, "trees")
