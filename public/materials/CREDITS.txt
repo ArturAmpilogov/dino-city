@@ -1,0 +1,9 @@
+Photographic materials by Poly Haven, CC0. Resized for local delivery.
+Sky: https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
+Road (colour, normal, roughness): https://polyhaven.com/a/asphalt_04
+Masonry: https://polyhaven.com/a/large_sandstone_blocks_01
+Wall stone detail: https://polyhaven.com/a/medieval_blocks_03
+Granite paving: https://polyhaven.com/a/granite_tile_04
+The dinosaur scale texture is generated for Dino City.
+Building footprints, streets, fountains and trees: (c) OpenStreetMap contributors, ODbL. https://www.openstreetmap.org/copyright
+Dinosaur skin layers (dino-scales.webp, dino-scutes.webp, dino-mottle.webp) are generated procedurally for Dino City with Python (NumPy, Pillow): tileable Voronoi scales, osteoderm rows and FFT noise. No third-party images; released with the project.

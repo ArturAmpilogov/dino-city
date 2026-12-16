@@ -1,0 +1,7 @@
+{
+  "dash": "SPRINT",
+  "bubble": "PISOTÓN BURBUJA",
+  "pill": "{power} {time} s",
+  "gotDash": "Regalo sorpresa abierto: sprint durante {time} segundos",
+  "gotBubble": "Regalo sorpresa abierto: el pisotón llega más lejos durante {time} segundos"
+}

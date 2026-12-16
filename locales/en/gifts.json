@@ -1,0 +1,7 @@
+{
+  "dash": "SPEED DASH",
+  "bubble": "BUBBLE STOMP",
+  "pill": "{power} {time} s",
+  "gotDash": "Mystery present opened: speed dash for {time} seconds",
+  "gotBubble": "Mystery present opened: bubble stomp reaches farther for {time} seconds"
+}
