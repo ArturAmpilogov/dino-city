@@ -448,36 +448,80 @@ function offerArm(b, o) {
 // DC51 OFFER: the offered dish is its own batch (pb.dish), built round the
 // fist at its origin, so food-world.js can lift it and fly that same dish
 // from the hand into the jaws.
+// An offer builder may return its length along its own axis (cook units);
+// the dish is then scaled so that length is offerLen metres, rather than its
+// longest bounding-box side. Request 25 options (all optional, Dubai uses
+// none): offerLen (m), offerUpright (how much of the arm's lift the dish
+// counter-rotates, 1 keeps it at its rest angle), offerClear (false skips the
+// head-clearance shift), offerGlow (the warm food material), offerCentre
+// (fly and shrink about the dish's middle, not the fist), offerArc (m).
 function presenter(pb, o) {
   cook(pb.body, { ...o, offer: true });
   offerArm(pb.arm, o);
-  o.offer(pb.dish);
+  const axial = o.offer(pb.dish);
+  pb.opts = {
+    len: o.offerLen,
+    axial: Number.isFinite(axial) ? axial : null,
+    upright: o.offerUpright,
+    clear: o.offerClear !== false,
+    glow: !!o.offerGlow,
+    centre: !!o.offerCentre,
+    arc: o.offerArc,
+  };
 }
 
 // Offered dishes, held in the fist at the origin.
-// Yerevan: an oversized shampur of khorovats, tip forward and tilted up, on
-// a fold of lavash, the brass ring handle behind the fist.
+// Yerevan (Request 25): a HUGE shampur of khorovats, about 11 m long once
+// scaled. Built along +X from the brass ring handle in the fist, then turned
+// out to the cook's side and up (side-on to a dinosaur he faces, so it
+// crosses open screen beside the cart instead of pointing at the chase
+// camera or hiding behind the canopy). Chunky browned meat between bright
+// tomato, yellow and green pepper and purple onion, the flat blade on edge
+// to the viewer. Returns its axial length.
+const SKEWER_LEN = 1.28;
 function offerSkewer(b) {
   const r = rng(51);
-  b.push(0, 0, 0, 0, 1, -0.4);
-  b.add(TOR_THIN, 0xc8963a, 0, 0, -0.1, 0, Math.PI / 2, 0, 0.07, 0.07, 0.07);
-  b.add(BOX, 0xd2d6dc, 0, 0, 0.47, 0, 0, 0, 0.012, 0.045, 1.1);
-  b.add(CONE, 0xd2d6dc, 0, 0, 1.06, Math.PI / 2, 0, 0, 0.008, 0.1, 0.03);
-  const seq = ["m", "t", "m", "o", "m", "p", "m", "t", "m"];
+  // Out to his side (+X), raised about 35 degrees and a little forward.
+  b.push(0, 0, 0, -0.55, 1, 0, 0.62);
+  b.add(TOR_THIN, 0xd8a640, -0.025, 0, 0, 0, 0, 0, 0.03, 0.03, 0.03);
+  b.add(CYL, 0xc8963a, 0.02, 0, 0, 0, 0, Math.PI / 2, 0.014, 0.03, 0.01);
+  b.add(BOX, 0xdfe3e8, 0.6, 0, 0, 0, 0, 0, 1.12, 0.03, 0.008);
+  b.add(CONE, 0xdfe3e8, 1.19, 0, 0, 0, 0, -Math.PI / 2, 0.015, 0.06, 0.004);
+  // A fold of lavash round the blade by the handle.
+  b.add(BOX, 0xeed8a6, 0.085, -0.012, 0, 0.35, 0, 0.15, 0.07, 0.006, 0.075);
+  b.add(BOX, 0xdcc088, 0.1, -0.03, 0.01, 0.8, 0, 0.1, 0.06, 0.006, 0.05);
+  const seq = ["m", "t", "m", "y", "m", "o", "m", "g", "m", "t", "m"],
+    brown = [0x8a4520, 0x7a3a1a, 0x9a5228];
   seq.forEach((k, i) => {
-    const z = 0.2 + i * 0.095;
+    const x = 0.17 + i * 0.09;
     if (k === "m") {
-      b.add(ICO, [0x7a3a1a, 0x8b4520, 0x6e3216][i % 3], 0, 0, z, r() * 3, r() * 3, r() * 3, 0.085, 0.075, 0.08);
-      for (let c = 0; c < 3; c++) b.add(ICO, 0x2a1208, (r() - 0.5) * 0.12, 0.05 + r() * 0.03, z + (r() - 0.5) * 0.08, 0, r() * 3, 0, 0.03, 0.015, 0.03);
-    } else if (k === "t") b.add(SPH, 0xd8241c, 0, 0, z, 0, 0, 0, 0.07, 0.07, 0.045);
-    else if (k === "o") b.add(TOR_THIN, 0x9a3f86, 0, 0, z, 0, 0, 0, 0.065, 0.065, 0.065);
-    else b.add(SPH, 0x3f9a2a, 0, 0, z, 0, 0, 0, 0.055, 0.075, 0.04);
+      const s = 0.064 + r() * 0.01;
+      b.add(ICO, brown[i % 3], x, (r() - 0.5) * 0.01, 0, r() * TAU, r() * TAU, r() * TAU, s * 0.9, s, s);
+      // Charred edges and golden-brown highlights.
+      for (let c = 0; c < 5; c++) {
+        const a = r() * TAU;
+        b.add(ICO, c < 3 ? 0x2a1208 : 0xc8823e, x + (r() - 0.5) * s, Math.sin(a) * s * 0.85, Math.cos(a) * s * 0.85, 0, a, 0, s * 0.32, s * 0.2, s * 0.32);
+      }
+      for (const dx of [-0.3, 0.3]) b.add(BOX, 0x1e0c06, x + dx * s, s * 0.86, 0, 0, 0, 0.35, s * 0.16, s * 0.08, s * 1.3);
+    } else if (k === "t") {
+      b.add(SPH, 0xe0261a, x, 0, 0, 0, 0, 0, 0.042, 0.062, 0.062);
+      b.add(SPH, 0xff6a48, x + 0.022, 0, 0, 0, 0, 0, 0.022, 0.05, 0.05);
+      b.add(CYL8, 0x2f6a14, x - 0.03, 0.058, 0, 0, 0, 0.5, 0.004, 0.018, 0.004);
+    } else if (k === "o") {
+      b.add(TOR_THIN, 0x9a3f86, x, 0, 0, 0, Math.PI / 2, 0, 0.055, 0.055, 0.055);
+      b.add(TOR_THIN, 0xf4e6f0, x, 0, 0, 0, Math.PI / 2, 0, 0.038, 0.038, 0.038);
+      b.add(SPH, 0xf8eef4, x, 0, 0, 0, 0, 0, 0.03, 0.03, 0.03);
+    } else {
+      const c = k === "y" ? 0xf6c41c : 0x3fae2a;
+      b.add(TOR_FAT, c, x, 0, 0, 0, Math.PI / 2, 0, 0.045, 0.05, 0.05);
+      b.add(SPH, c, x, 0, 0, 0, 0, 0, 0.03, 0.058, 0.058);
+    }
   });
-  for (let i = 0; i < 10; i++) b.add(BOX, i % 2 ? 0x3c9a32 : 0x7a1e3a, (r() - 0.5) * 0.08, 0.075, 0.2 + r() * 0.75, r() * 3, r() * 3, r() * 3, 0.03, 0.01, 0.02);
+  // Parsley and sumac onion sprinkled along the top.
+  for (let i = 0; i < 18; i++)
+    b.add(BOX, i % 3 ? 0x3c9a32 : 0x7a1e3a, 0.17 + r() * 0.9, 0.06 + r() * 0.012, (r() - 0.5) * 0.06, r() * 3, r() * 3, r() * 3, 0.016, 0.004, 0.011);
   b.pop();
-  // Lavash draped over the fist.
-  b.add(BOX, 0xe8d2a0, 0, -0.06, 0.05, 0.3, 0, 0.1, 0.24, 0.012, 0.2);
-  b.add(BOX, 0xd8bc84, 0.02, -0.09, 0.1, 0.6, 0, 0.1, 0.22, 0.012, 0.12);
+  return SKEWER_LEN;
 }
 
 // Dubai: a big shawarma wrap in a paper sleeve, top tipped toward the
@@ -712,6 +756,9 @@ function yerevan(b, glow, f, pb) {
     vest: 0x9e1b2a, vestTrim: 0xe0b050, sash: 0xd09a30, cuff: 0xe0b050,
     mustache: true, nose: 0xc98c66,
     offer: offerSkewer,
+    // Request 25: the HUGE kebab keeps its tall side-on angle as he lifts
+    // it, glows warm like the hero food, and is eaten about its middle.
+    offerLen: 11, offerUpright: 1, offerClear: false, offerGlow: true, offerCentre: true, offerArc: 6,
     hat(b) {
       b.add(TAPER, 0x1e1812, 0, 1.94, -0.01, 0, 0, 0, 0.155, 0.22, 0.155);
       for (let k = 0; k < 18; k++) {
@@ -1268,7 +1315,7 @@ export function buildFoodCart(city) {
   const top = body.geometry.boundingBox.max.y;
   food.position.set(0, Math.max(FOOD_Y, top + 0.35 + (size.y * k) / 2), 0.1);
   root.add(food);
-  return { root, food, cook: buildPresenter(pb, M.solid, root) };
+  return { root, food, cook: buildPresenter(pb, M.solid, root, M.food) };
 }
 
 // DC51 COOK: the presenting cook as its own small group (body 1 draw, arm
@@ -1278,12 +1325,14 @@ const COOK_TRIS = 360,
   // Arm pitch at rest: negative lifts the forearm and dish above level.
   REST_ARM = -0.18,
   // DC51 OFFER: the offered dish's longest side, cook units (x PRESENT.s
-  // in metres): about 4.5 m, so it reads over the dinosaur's back.
+  // in metres): about 4.5 m, so it reads over the dinosaur's back. A city
+  // may set its own axial length instead (Yerevan, offerLen 11).
   OFFER_LEN = 4.5 / PRESENT.s;
-function buildPresenter(pb, mat, root) {
+function buildPresenter(pb, mat, root, foodMat = null) {
   const bodyGeo = pb.body.geometry(),
     armGeo = pb.arm.geometry();
   if (!bodyGeo || !armGeo) return null;
+  const opts = pb.opts ?? {};
   const group = new T.Group();
   group.name = "food-cook";
   group.position.set(PRESENT.x, 0, PRESENT.z);
@@ -1303,40 +1352,66 @@ function buildPresenter(pb, mat, root) {
   near.add(body, arm);
   // DC51 OFFER: the HUGE offered dish, gripped at the fist and scaled about
   // it so its longest side is OFFER_LEN cook units, whatever the dish.
-  const dishGeo = pb.dish.geometry();
-  let dish = null;
+  // Request 25: or so its own axial length is opts.len metres (Yerevan).
+  const dishGeo = pb.dish.geometry(),
+    dishMat = opts.glow && foodMat ? foodMat : mat;
+  let dish = null,
+    centre = null;
   if (dishGeo) {
     dishGeo.computeBoundingBox();
     const sz = dishGeo.boundingBox.getSize(new T.Vector3());
     dishGeo.computeBoundingSphere();
-    dish = new T.Mesh(dishGeo, mat);
+    dish = new T.Mesh(dishGeo, dishMat);
     dish.name = "food-cook-dish";
     dish.castShadow = true;
-    const k = OFFER_LEN / Math.max(sz.x, sz.y, sz.z, 0.01);
+    const len = Number.isFinite(opts.len) ? opts.len / PRESENT.s : OFFER_LEN,
+      k = len / (opts.axial ?? Math.max(sz.x, sz.y, sz.z, 0.01));
     // DC51 SINGLE: shift the dish out sideways from the fist so its inner
     // edge clears his head (pitching the arm never changes arm-local x).
-    const side = Math.max(0, HEAD_CLEAR - SHOULDER[0] - HAND[0] - dishGeo.boundingBox.min.x * k);
+    // A dish already built out to his side skips it (opts.clear false).
+    const side = opts.clear === false ? 0 : Math.max(0, HEAD_CLEAR - SHOULDER[0] - HAND[0] - dishGeo.boundingBox.min.x * k);
     dish.position.set(HAND[0] + side, HAND[1], HAND[2]);
     dish.scale.setScalar(k);
     arm.add(dish);
+    if (opts.centre) centre = dishGeo.boundingBox.getCenter(new T.Vector3());
   }
-  // The far copy bakes the arm (and dish) in at rest.
+  // The far copy bakes the arm (and dish) in at rest. A dish with its own
+  // material keeps its own simplified mesh, so the big kebab neither eats the
+  // cook's triangle budget nor coarsens his far silhouette.
   arm.updateMatrix();
   const armRest = armGeo.clone().applyMatrix4(arm.matrix),
     parts = [bodyGeo, armRest];
+  let dishRest = null;
   if (dish) {
     dish.updateMatrix();
-    parts.push(dishGeo.clone().applyMatrix4(dish.matrix).applyMatrix4(arm.matrix));
+    dishRest = dishGeo.clone().applyMatrix4(dish.matrix).applyMatrix4(arm.matrix);
+    if (dishMat === mat) parts.push(dishRest);
   }
   const merged = mergeGeometries(parts);
   armRest.dispose();
-  if (parts[2]) parts[2].dispose();
-  const farMesh = new T.Mesh(simplify(merged, COOK_TRIS), mat);
+  let farMesh = new T.Mesh(simplify(merged, COOK_TRIS), mat);
   merged.dispose();
   farMesh.castShadow = true;
+  if (dishRest && dishMat !== mat) {
+    const farDish = new T.Mesh(simplify(dishRest, DISH_TRIS), dishMat),
+      farGroup = new T.Group();
+    farDish.castShadow = true;
+    farGroup.add(farMesh, farDish);
+    farMesh = farGroup;
+  }
+  if (dishRest) dishRest.dispose();
   const level = lod(near, farMesh);
   level.name = "food-cook-lod";
   group.add(level);
   root.add(group);
-  return { group, arm, dish, yaw: PRESENT.yaw, rest: REST_ARM };
+  return {
+    group,
+    arm,
+    dish,
+    yaw: PRESENT.yaw,
+    rest: REST_ARM,
+    upright: opts.upright ?? null,
+    centre,
+    arc: opts.arc ?? null,
+  };
 }
