@@ -1,5 +1,21 @@
 import * as T from "three";
 import { prepare, contains, near } from "./footprint.js";
+import { PARK_BENCHES, PARK_LAMPS, inPark } from "./parks.js";
+import { tidyLondonMap, nearSquare } from "./london-city.js";
+
+// DC32 PARKS: London only. The map is tidied before any lookup (no
+// carriageway, markings, kerbs or street lamps on the Queen's Walk or in
+// the redrawn gardens); idempotent, and a no-op for Yerevan.
+const LONDON_MAP =
+  typeof location !== "undefined" && new URLSearchParams(location.search).get("map") === "london";
+// DC35 PARKFIX: Paris drops every Yerevan-specific layout: the parks.js
+// benches and lamps (they stood on the Trocadero ice rink), the park
+// exclusions, Republic Square's oval and fountain forecourt, and the opening
+// scene clearing. OSM-driven markings, kerbs, lamps and strip benches stay.
+const PARIS_MAP =
+  typeof location !== "undefined" && new URLSearchParams(location.search).get("map") === "paris";
+const YEREVAN_PARK = !PARIS_MAP;
+const parkAt = (x, z, margin) => YEREVAN_PARK && inPark(x, z, margin);
 
 // Street furniture: lane markings, kerbs, benches, bins and street lamps.
 // Placement is pure and deterministic so it can be tested in Node;
@@ -8,6 +24,11 @@ import { prepare, contains, near } from "./footprint.js";
 // PLAY_RADIUS in city.js (165) plus a margin. Not imported, so this file loads
 // in Node without the JSON import that city.js needs.
 const REACH = 185;
+// PLAYER-17: kerbs and markings in squares of SECTOR metres, drawn out to
+// these distances (a 15 cm kerb or a lane line is under a pixel beyond).
+const SECTOR = 48,
+  KERB_REACH = 120,
+  MARK_REACH = 150;
 const MAJOR = 9, // primary and secondary streets get markings and lamps
   KERBED = 7,
   KERB_WIDTH = 0.3,
@@ -25,9 +46,15 @@ const MAJOR = 9, // primary and secondary streets get markings and lamps
   // Triangles per lamp (checked against the geometry in testing) and the
   // budget for all lamps, which leaves room for kerbs, benches and bins
   // under about 25k furniture triangles.
+  // PLAYER-22 LIGHTS: kept as layout weights so the lamp spacing does not
+  // change; the candelabra's real near cost (about 3k) is drawn only for
+  // lamps within LAMP_FAR_PIXELS of the camera, the rest use the far model.
   ORNATE_TRIS = 640,
   MODERN_TRIS = 150,
-  LAMP_TRIS = 20000;
+  LAMP_TRIS = 20000,
+  // A lamp shorter than this on screen (CSS pixels) draws a coarse stand-in
+  // with about a fifth of the triangles. Lamps outside the view are not drawn.
+  LAMP_FAR_PIXELS = 45;
 
 // Centre of the fountain forecourt in front of the History Museum; basins
 // within r of it are the square's.
@@ -44,6 +71,7 @@ const OVAL = {
 };
 
 export function inOval(x, z, margin = 0) {
+  if (PARIS_MAP) return false;
   const dx = x - OVAL.x,
     dz = z - OVAL.z;
   const along = dx * OVAL.ax + dz * OVAL.az,
@@ -54,6 +82,7 @@ export function inOval(x, z, margin = 0) {
 
 // Shared lookups: road segments, building and basin records.
 function survey(data, reach) {
+  if (LONDON_MAP) tidyLondonMap(data);
   const segments = [];
   data.roads.forEach((road, index) => {
     for (let i = 0; i + 3 < road.p.length; i += 2) {
@@ -82,8 +111,46 @@ function survey(data, reach) {
     .map((b) => prepare(b.p))
     .filter((b) => Math.hypot(b.x, b.z) < reach + 120);
   const basins = (data.water ?? []).map((ring) => prepare(ring));
-  return { segments, buildings, basins, reach };
+  // PLAYER-18 PERF: uniform grids so the placement tests look only at
+  // nearby segments and footprints (same answers as the full scans).
+  const segGrid = grid(GRID_CELL);
+  for (const g of segments) {
+    const pad = g.w / 2 + GRID_PAD;
+    segGrid.addBox(g, Math.min(g.ax, g.bx) - pad, Math.min(g.az, g.bz) - pad, Math.max(g.ax, g.bx) + pad, Math.max(g.az, g.bz) + pad);
+  }
+  const buildingGrid = grid(GRID_CELL);
+  for (const b of buildings) buildingGrid.addBox(b, b.minX - GRID_PAD, b.minZ - GRID_PAD, b.maxX + GRID_PAD, b.maxZ + GRID_PAD);
+  const byIndex = new Map();
+  for (const g of segments) {
+    if (!byIndex.has(g.index)) byIndex.set(g.index, []);
+    byIndex.get(g.index).push(g);
+  }
+  return { segments, buildings, basins, reach, segGrid, buildingGrid, byIndex };
 }
+
+// PLAYER-18 PERF: a sparse uniform grid of items by bounding box. Items keep
+// their insertion order within a cell, so first-hit scans stay stable.
+const GRID_CELL = 16,
+  GRID_PAD = 6; // queries with a margin up to this use the grid
+function grid(size) {
+  const cells = new Map();
+  const key = (i, j) => i * 73856093 + j;
+  return {
+    addBox(item, x0, z0, x1, z1) {
+      for (let i = Math.floor(x0 / size); i <= Math.floor(x1 / size); i++)
+        for (let j = Math.floor(z0 / size); j <= Math.floor(z1 / size); j++) {
+          const k = key(i, j);
+          let list = cells.get(k);
+          if (!list) cells.set(k, (list = []));
+          list.push(item);
+        }
+    },
+    at(x, z) {
+      return cells.get(key(Math.floor(x / size), Math.floor(z / size))) ?? EMPTY;
+    },
+  };
+}
+const EMPTY = [];
 
 function pointToSegment(px, pz, ax, az, bx, bz) {
   const dx = bx - ax,
@@ -99,7 +166,7 @@ function pointToSegment(px, pz, ax, az, bx, bz) {
 // `skip` ignores one road; `dx, dz` ignores roads running the same way, so a
 // street that continues as another way is not taken for a crossing.
 function onRoad(s, x, z, margin, skip = -1, dx = 0, dz = 0) {
-  for (const g of s.segments) {
+  for (const g of margin <= GRID_PAD ? s.segGrid.at(x, z) : s.segments) {
     if (g.index === skip) continue;
     if ((dx || dz) && Math.abs(g.dx * dx + g.dz * dz) > 0.85) continue;
     if (pointToSegment(x, z, g.ax, g.az, g.bx, g.bz) < g.w / 2 + margin)
@@ -109,7 +176,7 @@ function onRoad(s, x, z, margin, skip = -1, dx = 0, dz = 0) {
 }
 
 function inBuilding(s, x, z, r = 0) {
-  return s.buildings.some((b) => (r > 0 ? near(b, x, z, r) : contains(b, x, z)));
+  return (r <= GRID_PAD ? s.buildingGrid.at(x, z) : s.buildings).some((b) => (r > 0 ? near(b, x, z, r) : contains(b, x, z)));
 }
 
 function inBasin(s, x, z, r = 0) {
@@ -120,8 +187,7 @@ function inBasin(s, x, z, r = 0) {
 // metres, starting `first` metres in.
 function walk(s, index, step, first, visit) {
   let carried = first;
-  for (const g of s.segments) {
-    if (g.index !== index) continue;
+  for (const g of s.byIndex.get(index) ?? EMPTY) {
     let t = carried;
     for (; t < g.length; t += step)
       visit(g.ax + g.dx * t, g.az + g.dz * t, g.dx, g.dz, g);
@@ -166,6 +232,7 @@ export function zebraSites(data, reach = REACH, s = survey(data, reach)) {
         Math.hypot(x, z) > s.reach ||
         inOval(x, z, 1) ||
         inBuilding(s, x, z, 1) ||
+        (LONDON_MAP && nearSquare(x, z)) ||
         onRoad(s, x, z, 0.5, index, dx, dz) ||
         out.some((o) => Math.hypot(o[0] - x, o[1] - z) < 8)
       )
@@ -279,16 +346,37 @@ function seeded(seed) {
   };
 }
 
+// PLAYER-18 PERF: trees bucketed in 8 m cells, once per data object.
+const treeGrids = new WeakMap();
 function clearOfTrees(data, x, z, r) {
   const trees = data.trees ?? [];
-  for (let i = 0; i < trees.length; i += 2)
-    if (Math.hypot(trees[i] - x, trees[i + 1] - z) < r) return false;
+  let cells = treeGrids.get(trees);
+  if (!cells) {
+    cells = new Map();
+    for (let i = 0; i < trees.length; i += 2) {
+      const k = Math.floor(trees[i] / 8) * 73856093 + Math.floor(trees[i + 1] / 8);
+      let list = cells.get(k);
+      if (!list) cells.set(k, (list = []));
+      list.push(trees[i], trees[i + 1]);
+    }
+    treeGrids.set(trees, cells);
+  }
+  const reach = Math.ceil(r / 8);
+  const ci = Math.floor(x / 8),
+    cj = Math.floor(z / 8);
+  for (let i = ci - reach; i <= ci + reach; i++)
+    for (let j = cj - reach; j <= cj + reach; j++) {
+      const list = cells.get(i * 73856093 + j);
+      if (!list) continue;
+      for (let k = 0; k < list.length; k += 2) if (Math.hypot(list[k] - x, list[k + 1] - z) < r) return false;
+    }
   return true;
 }
 
 // The basins of the singing fountains in front of the History Museum, not the
 // small fountains elsewhere in the map.
 function squareBasins(s) {
+  if (PARIS_MAP) return [];
   return s.basins.filter(
     (b) => Math.hypot(b.x - SQUARE.x, b.z - SQUARE.z) < SQUARE.r,
   );
@@ -380,7 +468,7 @@ export function lampSites(
             lz = z + dx * side * (w / 2 + 1);
           if (
             Math.hypot(lx, lz) > s.reach ||
-            Math.hypot(lx - SCENE_X, lz - SCENE_Z) < SCENE_CLEAR ||
+            (!PARIS_MAP && Math.hypot(lx - SCENE_X, lz - SCENE_Z) < SCENE_CLEAR) ||
             inOval(lx, lz, 1) ||
             onRoad(s, lx, lz, 0.5) ||
             inBuilding(s, lx, lz, 2) ||
@@ -407,7 +495,10 @@ export function lampSites(
     cost(fixed) + cost(sites) > LAMP_TRIS
   )
     sites = candidates((spacing += 2));
-  return [...fixed, ...sites];
+  // PLAYER-17 PARK: the parks' own lamps (modern, arm over the walk).
+  const park = YEREVAN_PARK ? PARK_LAMPS.filter((l) => Math.hypot(l[0], l[1]) <= s.reach) : [];
+  sites = sites.filter((l) => !parkAt(l[0], l[1], -2) && park.every((p) => Math.hypot(p[0] - l[0], p[1] - l[1]) > 6));
+  return [...fixed, ...sites, ...park];
 }
 
 // Benches: the forecourt rows, then along long green strips (the boulevard
@@ -430,6 +521,7 @@ export function benchSites(
     if (side(long[0]) < 3 * side(long[0] + 1)) continue;
     const cx = (p[0][0] + p[1][0] + p[2][0] + p[3][0]) / 4,
       cz = (p[0][1] + p[1][1] + p[2][1] + p[3][1]) / 4;
+    if (parkAt(cx, cz)) continue; // laid out in parks.js
     const record = prepare(ring);
     for (const i of long) {
       const [ax, az] = p[i],
@@ -458,6 +550,7 @@ export function benchSites(
       }
     }
   }
+  if (YEREVAN_PARK) for (const bench of PARK_BENCHES) if (Math.hypot(bench[0], bench[1]) <= s.reach) out.push(bench);
   return out;
 }
 
@@ -492,7 +585,10 @@ const IRON = 0,
   ZINC = 1,
   GLASS = 2,
   LENS = 3,
-  CELLS = 4;
+  // PLAYER-22 LIGHTS: cool LED strings and the bright core of a lantern.
+  LED = 4,
+  CORE = 5,
+  CELLS = 6;
 
 // Collects indexed triangles with a colour and material cell per vertex.
 // Parts are written in local space and placed by the current matrix. Winding
@@ -679,47 +775,169 @@ function mesher() {
 const BLACK_IRON = 0x141617,
   OPAL = 0xf7f1e6;
 
-// The cast-iron cluster of Republic Square, about 5.4 m: a moulded base, a
-// fluted post, a capital with four swan-neck arms and five opal globes.
+// ---- PLAYER-22 LIGHTS BEGIN candelabra ----
+// The square's festive lamps, after the owner's photos: antique bronze
+// candelabra with scrolled arms, tapered hexagonal lanterns glowing gold
+// round a brighter core, and the post wound in cool white LED strings.
+const BRONZE = 0x86703c,
+  BRONZE_DARK = 0x54452a,
+  LANTERN = 0xc99a3a,
+  LED_TONE = 0xdcecff;
+
+// An LED string wound round a post: two interleaved helices of short lit
+// beads standing just proud of a (tapering) shaft. y0..y1, radius r0..r1.
+function ledCoil(out, y0, y1, r0, r1, pitch, beads, phase = 0) {
+  out.paint(LED_TONE, LED);
+  const turns = (y1 - y0) / pitch;
+  for (const start of [0, 0.5]) {
+    const n = Math.floor(turns * beads);
+    for (let i = 0; i < n; i++) {
+      const t0 = i / beads + start,
+        t1 = t0 + 0.4 / beads,
+        // Wobble in height so the wrap reads hand-wound, not striped.
+        wob = Math.sin(i * 2.7 + start * 5 + phase) * pitch * 0.3 + Math.sin(i * 0.61 + phase) * pitch * 0.12;
+      const pt = (t, dy) => {
+        const y = y0 + (t / turns) * (y1 - y0) + wob + dy,
+          r = r0 + ((y - y0) / (y1 - y0)) * (r1 - r0) + 0.014,
+          a = t * Math.PI * 2 + phase;
+        return [r * Math.sin(a), y, r * Math.cos(a)];
+      };
+      if (pt(t1, 0)[1] > y1) break;
+      const am = (t0 + t1) * Math.PI + phase;
+      out.quad(pt(t0, -0.012), pt(t1, -0.012), pt(t1, 0.012), pt(t0, 0.012), [Math.sin(am), 0, Math.cos(am)]);
+    }
+  }
+}
+
+// A tapered hexagonal lantern on its collar, local y up from the seat:
+// gold glass round a bright core, slim corner bars, a stepped roof and
+// finial. `sides` 6 near, 4 far; `ribs` adds the corner bars.
+function lantern(out, matrix, k = 1, sides = 6, ribs = true) {
+  const S = (pts) => pts.map(([r, y]) => [r * k, y * k]);
+  out.place(matrix).paint(BRONZE, IRON);
+  out.lathe(S([[0.03, -0.02], [0.075, 0.03], [0.06, 0.08], [0.098, 0.1], [0.098, 0.12]]), sides);
+  // Saturated gold panes with a brighter band where the lamp burns.
+  out.paint(LANTERN, GLASS).lathe(S([[0.09, 0.12], [0.106, 0.22]]), sides);
+  out.paint(LANTERN, CORE).lathe(S([[0.106, 0.22], [0.106, 0.22], [0.118, 0.32], [0.118, 0.32]]), sides);
+  out.paint(LANTERN, GLASS).lathe(S([[0.118, 0.32], [0.133, 0.44]]), sides);
+  out.paint(BRONZE, IRON);
+  out.lathe(S([[0.128, 0.44], [0.17, 0.46], [0.17, 0.48], [0.17, 0.48], [0.14, 0.53], [0.08, 0.63], [0.045, 0.68], [0.055, 0.71], [0.025, 0.75], [0.035, 0.78], [0, 0.86]]), sides);
+  if (ribs) {
+    // Slim bars on the glass's corners: the lathe puts a corner at local +z
+    // turned by c, and the tube draws in x-y, so x is swung onto +z.
+    const swing = new T.Matrix4().makeRotationY(-Math.PI / 2);
+    for (let c = 0; c < sides; c++) {
+      out.place(matrix.clone().multiply(new T.Matrix4().makeRotationY((c / sides) * Math.PI * 2)).multiply(swing));
+      out.tube([[0.1 * k, 0.12 * k, 0.009 * k], [0.136 * k, 0.44 * k, 0.009 * k]], 3);
+    }
+  }
+}
+// The far stand-in: a lit square body under a pyramid roof.
+function farLantern(out, matrix, k = 1) {
+  out.place(matrix).paint(LANTERN, CORE);
+  out.lathe([[0.1 * k, 0.1 * k], [0.1 * k, 0.1 * k], [0.14 * k, 0.44 * k], [0.14 * k, 0.44 * k]], 4);
+  out.paint(BRONZE, IRON).lathe([[0.18 * k, 0.45 * k], [0.18 * k, 0.45 * k], [0, 0.82 * k]], 4);
+}
+
+// A C-scroll in the local x-y plane: from (x0, y0) along a curve that ends
+// in a spiral curl of `turns` round (cx, cy).
+function scroll(out, x0, y0, cx, cy, rad, turns, sign = 1, width = 0.016, n = 14) {
+  const pts = [[x0, y0, width]];
+  const a0 = Math.atan2(y0 - cy, x0 - cx);
+  for (let i = 1; i <= n; i++) {
+    const t = i / n,
+      a = a0 + sign * t * turns * Math.PI * 2,
+      r = rad * (1 - 0.72 * t);
+    pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r, width * (1 - 0.4 * t)]);
+  }
+  out.tube(pts, 4);
+}
+
+// The candelabra, about 6 m: moulded plinth, fluted post wound in LEDs, a
+// capital with four scrolled arms, each with a lantern, and a taller
+// lantern in the middle. About 3k triangles.
+const ARM_X = 0.78,
+  ARM_Y = 4.86,
+  TOP_Y = 5.28;
 export function ornateLampGeometry() {
-  const out = mesher().paint(BLACK_IRON, IRON);
+  const out = mesher().paint(BRONZE_DARK, IRON);
   out.lathe(
     [
-      [0.27, 0], [0.27, 0.11], [0.27, 0.11], [0.22, 0.16], [0.18, 0.42],
-      [0.21, 0.6], [0.21, 0.6], [0.13, 0.8], [0.1, 1.04], [0.13, 1.1],
-      [0.13, 1.1], [0.085, 1.17],
+      [0.3, 0], [0.3, 0.12], [0.3, 0.12], [0.24, 0.18], [0.19, 0.5],
+      [0.23, 0.66], [0.23, 0.66], [0.14, 0.86], [0.11, 1.1], [0.15, 1.16],
+      [0.15, 1.16], [0.09, 1.24],
     ],
-    9,
+    8,
   );
-  out.fluted(1.17, 0.085, 4.25, 0.062, 8, 0.14);
+  out.paint(BRONZE, IRON).fluted(1.24, 0.09, 4.05, 0.066, 8, 0.14);
   out.lathe(
     [
-      [0.062, 4.25], [0.1, 4.31], [0.1, 4.37], [0.068, 4.43], [0.068, 4.6],
-      [0.11, 4.66], [0.055, 4.88],
+      [0.066, 4.05], [0.125, 4.12], [0.125, 4.2], [0.08, 4.27], [0.075, 4.48],
+      [0.13, 4.55], [0.13, 4.6], [0.07, 4.7], [0.05, 5.0], [0.07, 5.08], [0.04, TOP_Y],
     ],
-    7,
+    8,
   );
-  const globe = (x, y, z) => {
-    out.place(new T.Matrix4().makeTranslation(x, y, z)).paint(OPAL, GLASS);
-    out.lathe(
-      [[0.055, 0], [0.15, 0.05], [0.19, 0.17], [0.15, 0.31], [0, 0.37]],
-      7,
-    );
-  };
-  const arm = new T.Matrix4();
+  ledCoil(out, 1.3, 4.0, 0.09, 0.066, 0.085, 8);
+  const turn = new T.Matrix4();
   for (let k = 0; k < 4; k++) {
-    // Each arm dips out of the capital and curls up into a cup.
-    out.place(arm.makeRotationY((k * Math.PI) / 2)).paint(BLACK_IRON, IRON);
+    const yaw = (k * Math.PI) / 2 + Math.PI / 4;
+    turn.makeRotationY(yaw);
+    // The arm swoops out and down from the capital and turns up to a cup.
+    out.place(turn).paint(BRONZE, IRON);
     out.tube(
       [
-        [0.03, 4.53, 0.03], [0.26, 4.47, 0.027], [0.52, 4.55, 0.026],
-        [0.63, 4.74, 0.028], [0.63, 4.86, 0.05],
+        [0.05, 4.58, 0.034], [0.28, 4.5, 0.031], [0.52, 4.55, 0.029],
+        [0.7, 4.68, 0.028], [ARM_X, ARM_Y - 0.03, 0.03],
       ],
-      4,
+      5,
     );
-    globe(0.63 * Math.sin((k * Math.PI) / 2), 4.86, 0.63 * Math.cos((k * Math.PI) / 2));
+    // Scrollwork: a big curl under the arm and a small one above it.
+    scroll(out, 0.07, 4.25, 0.4, 4.42, 0.14, 1.1, 1);
+    scroll(out, 0.1, 4.62, 0.3, 4.74, 0.09, 0.9, -1, 0.013, 10);
+    scroll(out, ARM_X - 0.02, ARM_Y - 0.1, ARM_X - 0.16, ARM_Y - 0.22, 0.07, 0.9, -1, 0.012, 9);
+    lantern(out, turn.clone().multiply(new T.Matrix4().makeTranslation(ARM_X, ARM_Y, 0)), 1);
   }
-  globe(0, 4.88, 0);
+  lantern(out, new T.Matrix4().makeTranslation(0, TOP_Y, 0), 1.15);
+  return out;
+}
+
+// The candelabra from afar (about 230 triangles): post, crossed arms, the
+// LED wrap as lit bands and five square lanterns with roofs.
+export function ornateLampFarGeometry() {
+  const out = mesher().paint(BRONZE, IRON);
+  out.lathe([[0.27, 0], [0.27, 0.6], [0.11, 1.15], [0.075, 4.1], [0.12, 4.55], [0.05, TOP_Y]], 4);
+  out.paint(LED_TONE, LED);
+  for (let i = 0; i < 9; i++) {
+    const y = 1.35 + i * 0.3,
+      r = 0.1 - i * 0.0025;
+    out.lathe([[r, y], [r, y], [r, y + 0.13], [r, y + 0.13]], 4);
+  }
+  out.paint(BRONZE, IRON);
+  const d = ARM_X / Math.SQRT2;
+  for (const [sx, sz] of [[1, 1], [1, -1]])
+    out.place(new T.Matrix4().makeRotationY(Math.atan2(sx, sz) + Math.PI / 2)).box(0, 4.62, 0, ARM_X * 2, 0.06, 0.06);
+  for (const [x, z] of [[d, d], [d, -d], [-d, d], [-d, -d]])
+    farLantern(out, new T.Matrix4().makeTranslation(x, ARM_Y, z).multiply(new T.Matrix4().makeRotationY(Math.PI / 4)), 1.15);
+  farLantern(out, new T.Matrix4().makeTranslation(0, TOP_Y, 0).multiply(new T.Matrix4().makeRotationY(Math.PI / 4)), 1.3);
+  return out;
+}
+// ---- PLAYER-22 LIGHTS END candelabra ----
+
+// The galvanised pole from afar: a square shaft, the arm as a bar and the head.
+export function modernLampFarGeometry() {
+  const out = mesher().paint(0x8d9398, ZINC);
+  out.lathe([[0.12, 0], [0.05, 8.3]], 4);
+  // PLAYER-22 LIGHTS: the LED wrap as lit bands.
+  out.paint(LED_TONE, LED);
+  for (let i = 0; i < 5; i++) {
+    const y = 1.3 + i * 0.64,
+      r = 0.12 - (0.07 * y) / 8.3 + 0.012;
+    out.lathe([[r, y], [r, y], [r, y + 0.3], [r, y + 0.3]], 4);
+  }
+  out.paint(0x8d9398, ZINC);
+  const toRoad = new T.Matrix4().makeRotationY(Math.PI / 2);
+  out.place(toRoad).box(0.8, 8.55, 0, 1.6, 0.07, 0.07);
+  out.paint(0x7f858a, ZINC).box(1.78, 8.67, 0, 0.72, 0.09, 0.3, false);
   return out;
 }
 
@@ -731,6 +949,8 @@ export function modernLampGeometry() {
   out.lathe([[0.1, 0.075], [0.058, 8.1], [0.045, 8.3], [0, 8.32]], 10);
   // Service hatch near the foot, a touch darker.
   out.paint(0x7c8287, ZINC).box(0, 0.85, 0.09, 0.08, 0.32, 0.03);
+  // PLAYER-22 LIGHTS: the festive LED string wound up the lower pole.
+  ledCoil(out, 1.25, 4.4, 0.092, 0.084, 0.16, 6, 1.3);
   const toRoad = new T.Matrix4().makeRotationY(Math.PI / 2);
   out.place(toRoad).paint(0x8d9398, ZINC);
   out.tube(
@@ -764,7 +984,9 @@ function markingGeometry(quads) {
       [q[6], MARK_Y, q[7]],
       [0, 1, 0],
     );
-  return out.build(false);
+  // PLAYER-18 PERF: white vertex colours, so the markings material compiles
+  // to the same shader program as the kerbs (one compile fewer at start).
+  return out.build();
 }
 
 // Kerbs, benches and bins share one vertex-coloured mesh: all are rough,
@@ -843,23 +1065,83 @@ export function furnishStreets(scene, data, options = {}) {
   // is untextured, so it is not needed yet.
   const sites = furnitureSites(data, options.reach ?? REACH);
 
-  const markings = new T.Mesh(
-    markingGeometry(sites.markings),
+  // PLAYER-17: kerbs and markings are cut into SECTOR-metre squares, each a
+  // geometry in one BatchedMesh per kind (still one draw call each). Squares
+  // outside the view or beyond a distance are skipped per frame (relod).
+  const sectors = [];
+  const sectored = (items, centre, build, material, reachOut) => {
+    const groups = new Map();
+    items.forEach((item) => {
+      const [x, z] = centre(item);
+      const key = Math.floor(x / SECTOR) + ":" + Math.floor(z / SECTOR);
+      if (!groups.has(key)) groups.set(key, { list: [], x: 0, z: 0 });
+      const g = groups.get(key);
+      g.list.push(item);
+      g.x += x;
+      g.z += z;
+    });
+    const parts = [];
+    for (const g of groups.values()) {
+      const geometry = build(g.list);
+      if (!geometry.index?.count) continue;
+      geometry.computeBoundingSphere();
+      parts.push({ geometry, x: g.x / g.list.length, z: g.z / g.list.length, r: geometry.boundingSphere.radius });
+    }
+    let vertices = 0,
+      indices = 0;
+    for (const part of parts) {
+      vertices += part.geometry.attributes.position.count;
+      indices += part.geometry.index.count;
+    }
+    const mesh = new T.BatchedMesh(Math.max(1, parts.length), Math.max(3, vertices), Math.max(3, indices), material);
+    mesh.sortObjects = false;
+    mesh.perObjectFrustumCulled = true;
+    for (const part of parts) {
+      part.instance = mesh.addInstance(mesh.addGeometry(part.geometry));
+      part.geometry.dispose();
+      part.shown = true;
+    }
+    sectors.push({ mesh, parts, reach: reachOut });
+    return mesh;
+  };
+  const middle = (q) => [(q[0] + q[4]) / 2, (q[1] + q[5]) / 2];
+  const markings = sectored(
+    sites.markings,
+    middle,
+    (list) => markingGeometry(list),
     new T.MeshStandardMaterial({
       color: 0xe9e6dd,
+      vertexColors: true,
       roughness: 0.8,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     }),
+    MARK_REACH,
   );
+  markings.name = "markings";
   markings.receiveShadow = true;
   scene.add(markings);
 
-  const kerbs = new T.Mesh(
-    kerbGeometry(sites.kerbs, sites.benches, sites.bins),
+  // Kerb runs, benches and bins, tagged so one sector builds all three.
+  const furnitureItems = [
+    ...sites.kerbs.map((r) => ({ k: 0, v: r, c: [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2] })),
+    ...sites.benches.map((b) => ({ k: 1, v: b, c: [b[0], b[1]] })),
+    ...sites.bins.map((b) => ({ k: 2, v: b, c: [b[0], b[1]] })),
+  ];
+  const kerbs = sectored(
+    furnitureItems,
+    (item) => item.c,
+    (list) =>
+      kerbGeometry(
+        list.filter((i) => i.k === 0).map((i) => i.v),
+        list.filter((i) => i.k === 1).map((i) => i.v),
+        list.filter((i) => i.k === 2).map((i) => i.v),
+      ),
     new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }),
+    KERB_REACH,
   );
+  kerbs.name = "kerbs";
   kerbs.receiveShadow = true;
   scene.add(kerbs);
 
@@ -870,10 +1152,17 @@ export function furnishStreets(scene, data, options = {}) {
     vertexColors: true,
     roughness: 1,
     metalness: 1,
-    roughnessMap: cells([[0, 120, 150], [0, 105, 200], [0, 70, 0], [0, 50, 0]]),
-    emissive: 0xfff1d8,
-    emissiveIntensity: 0.45,
-    emissiveMap: cells([[0, 0, 0], [0, 0, 0], [255, 255, 255], [255, 255, 255]]),
+    // PLAYER-22 LIGHTS: per-cell glow colour in the emissive map: warm gold
+    // lantern glass, a pale gold core, the plain poles' LED lens and the
+    // cool ice-white LED strings (cells as IRON..CORE above).
+    roughnessMap: cells([[0, 110, 190], [0, 105, 200], [0, 70, 0], [0, 50, 0], [0, 60, 0], [0, 60, 0]]),
+    emissive: 0xffffff,
+    // About 1.4-1.7 luminance in the cores and LEDs: over post.js's bloom
+    // threshold (1.35) so they glow on desktop; little green in the gold so
+    // ACES and sRGB do not wash it to cream, and it stays gold
+    // and ice-blue under plain tone mapping on phones.
+    emissiveIntensity: 3.4,
+    emissiveMap: cells([[0, 0, 0], [0, 0, 0], [96, 27, 1], [80, 77, 72], [100, 130, 170], [255, 92, 6]]),
   });
   material.metalnessMap = material.roughnessMap;
   const m = new T.Matrix4(),
@@ -881,30 +1170,110 @@ export function furnishStreets(scene, data, options = {}) {
     up = new T.Vector3(0, 1, 0),
     one = new T.Vector3(1, 1, 1),
     at = new T.Vector3();
-  const group = (geometry, list) => {
-    const mesh = new T.InstancedMesh(geometry, material, Math.max(1, list.length));
-    list.forEach(([x, z, yaw], i) =>
-      mesh.setMatrixAt(i, m.compose(at.set(x, 0, z), q.setFromAxisAngle(up, yaw), one)),
-    );
-    mesh.count = list.length;
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.computeBoundingSphere();
-    mesh.receiveShadow = true;
-    mesh.visible = list.length > 0;
-    return mesh;
+  // Each kind has a near mesh and a far one; a lamp sits in one of them.
+  const kinds = [];
+  const group = (geometry, farGeometry, list, height) => {
+    const make = (g) => {
+      const mesh = new T.InstancedMesh(g, material, Math.max(1, list.length));
+      list.forEach(([x, z, yaw], i) =>
+        mesh.setMatrixAt(i, m.compose(at.set(x, 0, z), q.setFromAxisAngle(up, yaw), one)),
+      );
+      mesh.count = list.length;
+      mesh.computeBoundingSphere();
+      mesh.receiveShadow = true;
+      return mesh;
+    };
+    const near = make(geometry),
+      far = make(farGeometry);
+    near.visible = list.length > 0;
+    far.count = 0;
+    far.visible = false;
+    kinds.push({ near, far, list, height, view: list.map(() => 1) });
+    return [near, far];
   };
-  const ornate = group(
-      ornateLampGeometry().build(),
-      sites.lamps.filter((l) => l[3]),
-    ),
-    modern = group(
-      modernLampGeometry().build(),
-      sites.lamps.filter((l) => !l[3]),
-    );
   const lamps = new T.Group();
   lamps.name = "lamps";
-  lamps.add(ornate, modern);
+  lamps.add(
+    ...group(
+      ornateLampGeometry().build(),
+      ornateLampFarGeometry().build(),
+      sites.lamps.filter((l) => l[3]),
+      6.2,
+    ),
+    ...group(
+      modernLampGeometry().build(),
+      modernLampFarGeometry().build(),
+      sites.lamps.filter((l) => !l[3]),
+      8.7,
+    ),
+  );
   scene.add(lamps);
+  const frustum = new T.Frustum(),
+    viewProjection = new T.Matrix4(),
+    ball = new T.Sphere();
+  // Sorts every lamp into the near mesh, the far mesh or neither (0, 1, 2 in
+  // kind.view); matrices are rewritten only when the sorting changes.
+  function relod(camera, renderer) {
+    // Sectors: hide squares farther than their kind's reach (on the ground,
+    // from the point under the camera, plus a little for height).
+    {
+      const c = camera.matrixWorld.elements;
+      for (const kind of sectors)
+        for (const part of kind.parts) {
+          const d = Math.hypot(part.x - c[12], part.z - c[14], c[13] * 0.35) - part.r;
+          const show = d < kind.reach;
+          if (show !== part.shown) {
+            part.shown = show;
+            kind.mesh.setVisibleAt(part.instance, show);
+          }
+        }
+    }
+    const e = camera.matrixWorld.elements,
+      height = renderer.domElement.clientHeight || 800,
+      perMetre =
+        (height * camera.zoom) / (2 * Math.tan((camera.fov * Math.PI) / 360));
+    viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    frustum.setFromProjectionMatrix(viewProjection);
+    for (const kind of kinds) {
+      const far = (kind.height * perMetre) / LAMP_FAR_PIXELS;
+      let changed = false;
+      kind.list.forEach(([x, z], i) => {
+        ball.center.set(x, kind.height / 2, z);
+        ball.radius = kind.height / 2 + 1.5;
+        let view = 0;
+        if (frustum.intersectsSphere(ball)) {
+          const d = Math.hypot(x - e[12], kind.height / 2 - e[13], z - e[14]);
+          view = d > (kind.view[i] === 2 ? far * 0.9 : far) ? 2 : 1;
+        }
+        if (view !== kind.view[i]) (kind.view[i] = view), (changed = true);
+      });
+      if (!changed) continue;
+      let n = 0,
+        f = 0;
+      kind.list.forEach(([x, z, yaw], i) => {
+        if (kind.view[i] === 0) return;
+        const mesh = kind.view[i] === 2 ? kind.far : kind.near;
+        mesh.setMatrixAt(
+          kind.view[i] === 2 ? f++ : n++,
+          m.compose(at.set(x, 0, z), q.setFromAxisAngle(up, yaw), one),
+        );
+      });
+      for (const [mesh, count] of [
+        [kind.near, n],
+        [kind.far, f],
+      ]) {
+        mesh.count = count;
+        mesh.visible = count > 0;
+        mesh.instanceMatrix.needsUpdate = true;
+      }
+    }
+  }
+  // Before culling and upload, with this frame's camera.
+  const chained = scene.onBeforeRender;
+  scene.onBeforeRender = function (renderer, sc, camera, target) {
+    chained.call(this, renderer, sc, camera, target);
+    if (camera?.isPerspectiveCamera) relod(camera, renderer);
+  };
 
   return { lamps, markings, kerbs, sites };
 }

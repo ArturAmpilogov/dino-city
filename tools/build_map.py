@@ -8,7 +8,10 @@ import json
 import math
 
 LAT, LON = 40.17772, 44.51262
-DRAW = 255  # buildings farther than this are never visible through the fog
+# PLAYER-17 MAP: the play circle is 450 m (city.js PLAY_RADIUS); the city is
+# drawn 50 m past it, under the edge haze, so the boundary reads as a street.
+PLAY = 450
+DRAW = PLAY + 50  # buildings farther than this are never visible through the fog
 MX = 111320 * math.cos(math.radians(LAT))
 MZ = 110574
 
@@ -111,6 +114,21 @@ FACADE = {2983284: "gallery", 31664493: "government"}
 SMALL = {"kiosk", "service", "garage", "shed", "ruins"}
 
 buildings = []
+parks = []  # park and garden rings (metres): no building stands inside one
+
+
+def inside(pts, x, z):
+    hit = False
+    for i in range(len(pts)):
+        (ax, az), (bx, bz) = pts[i], pts[i - 1]
+        if (az > z) != (bz > z) and x < (bx - ax) * (z - az) / (bz - az) + ax:
+            hit = not hit
+    return hit
+
+
+for e in features:
+    if e["type"] == "way" and e.get("tags", {}).get("leisure") in ("park", "garden"):
+        parks.append(ring(e["geometry"]))
 
 
 def default_levels(osm_id, area, tags):
@@ -131,6 +149,11 @@ def add_building(osm_id, pts, tags):
         pts.reverse()
     pts = simplify(pts, 0.35, True)
     if len(pts) < 3 or math.hypot(*centroid(pts)) > DRAW:
+        return
+    # Kiosks and pavilions inside a park are the park's own detail (PARK's
+    # street-life modules); the map keeps the grounds open.
+    cx, cz = centroid(pts)
+    if any(inside(park, cx, cz) for park in parks):
         return
     height = None
     if osm_id in KNOWN:
@@ -168,7 +191,7 @@ for e in features:
     if e["type"] == "node":
         if tags.get("natural") == "tree":
             x, z = local(e)
-            if math.hypot(x, z) < 215:
+            if math.hypot(x, z) < PLAY + 20:
                 trees += [round(x, 1), round(z, 1)]
         continue
     if e["type"] != "way":
@@ -183,7 +206,7 @@ for e in features:
         water.append(flat(ccw(simplify(ring(e["geometry"]), 0.25, True))))
     elif tags.get("landuse") == "grass" or tags.get("leisure") in ("park", "garden"):
         pts = ring(e["geometry"])
-        if len(pts) > 2 and math.hypot(*centroid(pts)) < DRAW:
+        if len(pts) > 2 and min(math.hypot(*p) for p in pts) < DRAW:
             green.append(flat(ccw(simplify(pts, 0.4, True))))
 
 for r in relations:

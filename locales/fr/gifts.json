@@ -1,0 +1,7 @@
+{
+  "dash": "SPRINT",
+  "bubble": "PIÉTINEMENT BULLE",
+  "pill": "{power} {time} s",
+  "gotDash": "Cadeau mystère ouvert : sprint pendant {time} secondes",
+  "gotBubble": "Cadeau mystère ouvert : le piétinement porte plus loin pendant {time} secondes"
+}

@@ -11,6 +11,11 @@
 * {
   box-sizing: border-box;
 }
+/* Every element the game toggles with .hidden stays hidden, whatever display
+   a later rule (an ID rule in a media query, say) gives it. */
+[hidden] {
+  display: none !important;
+}
 body {
   margin: 0;
 }
@@ -180,6 +185,13 @@ summary {
   left: 20px;
   letter-spacing: 0.3px;
 }
+/* In play the HUD keeps the width of its longest line (with the HOLD
+   readout), so the label appearing never changes the camera framing. */
+body.playing #hud {
+  box-sizing: border-box;
+  min-width: min(calc(52ch + 40px), calc(100% - 40px));
+  white-space: pre;
+}
 footer {
   height: 42px;
   border-top: 1px solid #454b42;
@@ -221,12 +233,32 @@ footer {
   #view {
     min-height: 44svh;
   }
+  /* Keep the title, choices and Play above the fold on a phone. */
   aside {
-    padding: 24px;
+    padding: 16px 20px 24px;
     width: 100%;
   }
   h1 {
-    font-size: 54px;
+    font-size: 40px;
+    margin: 8px 0;
+  }
+  .intro {
+    margin: 0;
+    font-size: 14px;
+  }
+  hr {
+    margin: 14px 0;
+  }
+  /* :not([hidden]) so a connected guest's hidden lobby stays hidden. */
+  #lobby:not([hidden]) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 10px;
+  }
+  #lobby label[for="role"],
+  #lobby #role,
+  #lobby button {
+    grid-column: 1 / -1;
   }
   h1 br {
     display: none;
@@ -253,16 +285,38 @@ footer {
   }
 }
 
-#survey {
+/* Top-right buttons in one row: District view in the lobby; Leave, Pause
+   and Fullscreen in play. */
+#corner {
   position: absolute;
-  top: 16px;
+  top: 14px;
   right: 16px;
+  display: flex;
+  gap: 8px;
+  z-index: 3;
+}
+#corner button {
   background: #19201ced;
   color: #f2f3e9;
   font-size: 12px;
 }
-.playing #survey {
+#pause,
+#fullscreen {
+  width: 44px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+#corner svg {
+  width: 16px;
+  height: 16px;
+}
+:is(.playing, .full) #survey,
+#pause {
   display: none;
+}
+:is(.playing, .full).can-pause #pause {
+  display: grid;
 }
 
 #skip {
@@ -275,6 +329,9 @@ footer {
 
 #exit-round {
   display: none;
+}
+:is(.playing, .full) #exit-round {
+  display: block;
 }
 #stick,
 #action {
@@ -301,14 +358,47 @@ footer {
   pointer-events: none;
 }
 #action {
-  width: 78px;
-  height: 78px;
+  width: 86px;
+  height: 86px;
   padding: 0;
   color: var(--lime);
+  /* Every label ("Overturned" is the widest) fits on one line inside the
+     ring with room to spare, and the near-opaque disc plus a shadow keep it
+     readable over sunlit snow. */
+  font-size: 13px;
+  line-height: 1.1;
+  letter-spacing: 0;
+  white-space: nowrap;
+  background: #19201ceb;
+  text-shadow: 0 1px 2px #000;
+}
+#action.unavailable {
+  color: #e9ecdf;
+  border: 2px dashed #f1f6d999;
+}
+/* The last result, centred just above the fire control: it lives apart from
+   the button so a new launch or the reload cue never hides it. */
+#result-chip {
+  position: absolute;
+  right: 43px;
+  bottom: calc(50% + 49px);
+  transform: translateX(50%);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #ffd27a;
+  color: #19201c;
+  font: 700 13px/1.1 Arial;
+  white-space: nowrap;
+  box-shadow: 0 1px 4px #000a;
+  pointer-events: none;
+}
+#result-chip[hidden] {
+  display: none;
 }
 #action.held {
   background: var(--lime);
   color: #19201c;
+  text-shadow: none;
 }
 #touch {
   left: max(18px, env(safe-area-inset-left));
@@ -316,51 +406,3237 @@ footer {
   bottom: max(20px, env(safe-area-inset-bottom));
   align-items: center;
 }
-@media (max-width: 740px), (pointer: coarse) {
-  body.playing {
-    overflow: hidden;
-  }
-  body.playing #view {
-    position: fixed;
-    inset: 0;
-    height: 100dvh;
-    min-height: 0;
-    z-index: 2;
-    touch-action: none;
-  }
-  body.playing :is(header, aside, footer) {
+/* Play fills the window: no header, panel or footer. */
+body:is(.playing, .full) {
+  overflow: hidden;
+}
+body:is(.playing, .full) #view {
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  min-height: 0;
+  z-index: 2;
+}
+body:is(.playing, .full) #view {
+  touch-action: none;
+}
+body:is(.playing, .full) :is(header, aside, footer) {
+  display: none;
+}
+/* The fullscreen fallback (no Fullscreen API, as on iPhone) outside play
+   only drops the header and footer: the panel with Play, Host, Play again
+   and Leave always stays. ui.js lifts it whenever play starts or ends. */
+body.pseudo-full:not(.playing, .full) :is(header, footer) {
+  display: none;
+}
+body:is(.playing, .full) #skip {
+  top: 68px;
+}
+@media (max-width: 359px) {
+  #exit-round span {
     display: none;
-  }
-  body.playing #exit-round {
-    display: block;
-    position: absolute;
-    right: 16px;
-    top: 14px;
-    background: #19201cef;
-    font-size: 12px;
-  }
-  body.playing #skip {
-    top: 68px;
   }
 }
 
-#sound {
+#audio-buttons {
   position: absolute;
   right: 16px;
   bottom: 16px;
+  display: flex;
+  gap: 6px;
+}
+#audio-buttons button {
   background: #19201cef;
   font-size: 12px;
 }
+#audio-buttons button[aria-pressed="false"] {
+  color: #aeb5a4;
+}
 @media (pointer: coarse) {
-  body.playing #sound {
-    bottom: auto;
-    top: 72px;
+  /* The HUD gets its own row across the top; the sound button sits below it,
+     so the longer guest label and the HOLD readout never overlap it. */
+  body.playing #hud {
+    right: max(20px, calc(100% - 420px));
+    /* The row sets the width here; the desktop reservation would push the
+       box off a narrow screen. */
+    min-width: 0;
+    font-size: 10px;
+    letter-spacing: 0;
+    white-space: normal;
   }
-  body.playing #view:has(#skip:not([hidden])) #sound {
-    top: 122px;
+  /* The sound button sits between the stick and the fire control, clear of
+     the HUD, which now grows with its meters. */
+  body.playing #audio-buttons {
+    right: auto;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: max(28px, env(safe-area-inset-bottom));
   }
+  body.playing #audio-buttons button {
+    min-height: 36px;
+    padding: 6px 10px;
+    font-size: 11px;
+  }
+}
+@media (max-width: 480px) {
+  /* A narrow screen, touch or a mouse in a small window: the HUD spans the
+     row with equal margins and wraps, and keeps room for the second line the
+     HOLD readout needs, so it appearing changes neither the HUD nor the
+     camera framing. */
+  body.playing #hud {
+    right: max(20px, calc(100% - 420px));
+    min-width: 0;
+    min-height: calc(3em + 16px);
+    font-size: 10px;
+    letter-spacing: 0;
+    white-space: normal;
+  }
+}
+/* Narrow phones: a drawn select arrow in a narrower right padding. */
+@media (max-width: 389px) {
+  #lobby select {
+    appearance: none;
+    -webkit-appearance: none;
+    padding: 10px 22px 10px 8px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23f2f3e9' stroke-width='1.6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 8px center;
+    background-size: 10px 6px;
+  }
+}
+@media (max-width: 339px) {
+  #lobby select {
+    font-size: 14px;
+  }
+}
+/* Focus or a scroll into view keeps the lobby controls clear of the screen
+   edge on a short phone. */
+#lobby :is(button, select) {
+  scroll-margin-block: 16px;
 }
 
 footer a {
   color: inherit;
+}
+
+/* A short desktop window (1280x720): tighten the panel so the page does not
+   scroll and the sound button at the bottom of the view stays on screen. */
+@media (min-width: 741px) and (max-height: 820px) {
+  aside {
+    padding-block: 20px;
+  }
+  h1 {
+    font-size: clamp(40px, min(5.8vw, 9.5svh), 100px);
+    margin: 12px 0;
+  }
+  hr {
+    margin: 16px 0;
+  }
+}
+
+/* Landscape phones: a short screen, so the panel tightens and scrolls, and
+   the bars and the view shrink so header, view and footer fit the height. */
+@media (max-height: 500px) and (min-width: 741px) {
+  header {
+    height: 44px;
+  }
+  footer {
+    height: 28px;
+  }
+  main {
+    min-height: calc(100svh - 72px);
+  }
+  #view {
+    min-height: 0;
+  }
+  aside {
+    padding: 14px 20px;
+    align-self: start;
+    max-height: calc(100svh - 72px);
+    overflow-y: auto;
+  }
+  .eyebrow,
+  .intro,
+  hr {
+    display: none;
+  }
+  h1 {
+    font-size: 30px;
+    margin: 0 0 8px;
+  }
+  h1 br {
+    display: none;
+  }
+  label {
+    margin-bottom: 2px;
+  }
+  aside button,
+  select {
+    min-height: 38px;
+    padding: 6px 12px;
+    margin: 2px 0;
+  }
+}
+
+/* The play HUD (ui.js): a grid of meters, two per row. Every row keeps its
+   height whatever shows, so the camera framing under it never jumps. */
+body #hud.rich {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px 14px;
+  width: min(380px, calc(100% - 40px));
+  min-width: 0;
+  white-space: nowrap;
+  letter-spacing: 0.4px;
+}
+#hud.rich[hidden] {
+  display: none;
+}
+#hud.rich .m {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+#hud.rich b {
+  font-weight: 700;
+  color: #aab2a6;
+}
+#hud.rich i {
+  flex: 1;
+  height: 5px;
+  min-width: 24px;
+  background: #ffffff26;
+  border-radius: 3px;
+  overflow: hidden;
+}
+#hud.rich u {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--lime);
+}
+#hud.rich em {
+  font-style: normal;
+  min-width: 4ch;
+  text-align: right;
+}
+#hud.rich .t em {
+  text-align: left;
+}
+#hud.rich [data-m="rage"] u {
+  background: #e8641a;
+}
+#hud.rich [data-state="charging"] u {
+  background: #8fa0b8;
+}
+#hud.rich [data-state="far"] u {
+  background: #ffd27a;
+}
+#hud.rich [data-state="far"] em {
+  color: #ffd27a;
+}
+#hud.rich :is(.role-dino, .role-vet) {
+  display: contents;
+}
+#hud.rich[data-role="dino"] .role-vet,
+#hud.rich[data-role="vet"] .role-dino {
+  display: none;
+}
+/* Riding (G9): no stomp meter; the speed line takes the whole row. The
+   Space hint shows only with a keyboard and mouse. */
+#hud.rich[data-roll="true"] [data-m="stomp"] {
+  display: none;
+}
+#hud.rich[data-roll="true"] .roll {
+  grid-column: 1 / -1;
+  gap: 12px;
+}
+#hud.rich .kb {
+  display: none;
+  color: #aab2a6;
+}
+@media (hover: hover) and (pointer: fine) {
+  #hud.rich[data-roll="true"] .kb {
+    display: inline;
+  }
+}
+#hud.rich .roll em {
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--lime);
+}
+#hud.rich .hold {
+  grid-column: 1 / -1;
+  min-height: 1.5em;
+  font-weight: 700;
+}
+#hud.rich .hold[data-kind="escape"] {
+  color: #ff9a5c;
+}
+#hud.rich .hold[data-kind="maintain"] {
+  color: var(--lime);
+}
+@media (pointer: coarse), (max-width: 480px) {
+  body.playing #hud.rich {
+    width: auto;
+    min-height: 0;
+    gap: 2px 10px;
+  }
+}
+
+/* Keycaps for keyboards, in the first seconds of play. */
+#keys {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 18px;
+  padding: 8px 14px;
+  background: #19201ce6;
+  border-radius: 3px;
+  font-size: 13px;
+  white-space: nowrap;
+  transition: opacity 0.6s;
+}
+#keys.fade {
+  opacity: 0;
+}
+kbd {
+  display: inline-block;
+  min-width: 22px;
+  margin: 0 1px;
+  padding: 2px 5px;
+  border: 1px solid #f1f6d988;
+  border-bottom-width: 3px;
+  border-radius: 4px;
+  font:
+    700 11px/1.3 ui-monospace,
+    monospace;
+  text-align: center;
+}
+kbd.wide {
+  min-width: 44px;
+}
+#keys .act,
+#pause-keys .act {
+  color: var(--lime);
+}
+@media (pointer: coarse) {
+  #keys {
+    display: none;
+  }
+}
+
+/* Hit, miss and score confirmations, centred under the HUD. */
+#toasts {
+  position: absolute;
+  left: 50%;
+  top: 20px;
+  transform: translateX(-50%);
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  pointer-events: none;
+  z-index: 3;
+}
+.toast {
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #19201cef;
+  font: 700 13px/1.2 Arial;
+  white-space: nowrap;
+  box-shadow: 0 1px 4px #000a;
+  animation: toast-in 0.18s ease-out;
+  transition: opacity 0.2s;
+}
+.toast.out {
+  opacity: 0;
+}
+.toast[data-kind="hit"] {
+  background: var(--lime);
+  color: #19201c;
+}
+.toast[data-kind="miss"] {
+  background: #ffd27a;
+  color: #19201c;
+}
+.toast[data-kind="score"] {
+  color: var(--lime);
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+/* Pause: a dimmed scene and three actions. */
+#pause-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  background: #0d110fb8;
+  padding: 16px;
+}
+#pause-overlay > div {
+  width: min(340px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 20px;
+  background: #19201c;
+  border: 1px solid #454b42;
+  border-radius: 3px;
+}
+#pause-overlay h2 {
+  margin: 0 0 8px;
+  font-size: 28px;
+  letter-spacing: -0.05em;
+}
+#pause-overlay button {
+  display: block;
+  width: 100%;
+  margin: 8px 0 0;
+}
+#pause-keys {
+  display: grid;
+  gap: 6px;
+  margin: 14px 0 0;
+  font-size: 13px;
+}
+/* Camera help: in the pause guide only (the keycap bar stays short), and
+   for the pointer at hand: mouse lines, or the touch line on a phone. */
+#keys :is(.mouse, .touch),
+#pause-keys .touch {
+  display: none;
+}
+@media (pointer: coarse) {
+  #pause-keys > :not(.touch) {
+    display: none;
+  }
+  #pause-keys .touch {
+    display: block;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #keys,
+  .toast {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* Short screens: the actions come first, the copy folds away, so Play,
+   Host, the role choice and Play again never need a scroll. */
+@media (max-width: 740px) and (max-height: 700px) {
+  header {
+    height: 44px;
+  }
+  #view {
+    min-height: 34svh;
+  }
+  aside {
+    padding: 10px 16px 16px;
+  }
+  .eyebrow,
+  hr,
+  details {
+    display: none;
+  }
+  h1 {
+    font-size: 30px;
+    margin: 0 0 4px;
+  }
+  .intro {
+    font-size: 13px;
+    line-height: 1.35;
+  }
+  label {
+    margin: 6px 0 2px;
+  }
+  aside button,
+  select {
+    min-height: 40px;
+    padding: 6px 12px;
+    margin: 3px 0;
+  }
+  .primary {
+    margin-top: 6px;
+  }
+  #room p {
+    margin: 6px 0;
+  }
+}
+/* Short landscape (a phone on its side, 740x360): view and panel side by
+   side, the panel holding only the title and the actions. */
+@media (max-height: 480px) and (orientation: landscape) {
+  header,
+  footer,
+  .eyebrow,
+  .intro,
+  hr,
+  details {
+    display: none;
+  }
+  main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(250px, 36%);
+    min-height: 100svh;
+  }
+  #view {
+    min-height: 0;
+    height: 100svh;
+  }
+  aside {
+    align-self: center;
+    max-height: 100svh;
+    overflow-y: auto;
+    padding: 10px 16px;
+  }
+  h1 {
+    font-size: 26px;
+    margin: 0 0 4px;
+  }
+  h1 br {
+    display: none;
+  }
+  #lobby:not([hidden]) {
+    display: block;
+  }
+  label {
+    margin: 2px 0;
+  }
+  aside button,
+  select {
+    min-height: 40px;
+    padding: 6px 12px;
+    margin: 3px 0;
+  }
+  .primary {
+    margin-top: 4px;
+  }
+  #room p {
+    margin: 4px 0;
+    font-size: 13px;
+  }
+}
+/* A narrow phone has no room between the stick and the fire control: the
+   sound button rises above them. */
+@media (pointer: coarse) and (max-width: 359px) {
+  body.playing #audio-buttons {
+    bottom: calc(max(20px, env(safe-area-inset-bottom)) + 116px);
+  }
+}
+
+/* ---- Fire engine HUD (ui.js): range and water instead of range and dart. */
+#hud.rich .role-fire {
+  display: contents;
+}
+#hud.rich:not([data-role="fire"]) .role-fire,
+#hud.rich[data-role="fire"] :is(.role-vet, .role-dino) {
+  display: none;
+}
+#hud.rich [data-m="water"] u {
+  background: #6ec8ff;
+}
+#hud.rich [data-m="water"][data-state="charging"] u {
+  background: #3d6f93;
+}
+#hud.rich .hold[data-kind="frozen"] {
+  color: #9fdcff;
+}
+
+/* ---- Role briefing in the lobby and the room: the goal and the controls
+   for the pointer at hand. Kept in compact landscape, where the field guide
+   is hidden. */
+#brief {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--lime);
+  background: #ffffff0a;
+}
+#brief[data-role="fire"] {
+  border-left-color: #ff5a3c;
+}
+#brief[data-role="vet"] {
+  border-left-color: #6ec8ff;
+}
+#brief .brief-h {
+  font:
+    700 11px/1.5 ui-monospace,
+    monospace;
+  letter-spacing: 1.4px;
+  color: #aeb5a4;
+}
+#brief .brief-h b {
+  color: #f2f3e9;
+}
+#brief p {
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 1.38;
+}
+#brief .brief-goal {
+  color: #f2f3e9;
+}
+#brief .brief-keys {
+  font-size: 12.5px;
+}
+#brief .touch {
+  display: none;
+}
+@media (pointer: coarse) {
+  #brief .mouse {
+    display: none;
+  }
+  #brief .touch {
+    display: inline;
+  }
+}
+body.ended #brief {
+  display: none;
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  #brief {
+    margin-top: 6px;
+    padding: 6px 9px;
+  }
+  #brief p {
+    font-size: 12.5px;
+    line-height: 1.3;
+    margin-top: 2px;
+  }
+  #brief .brief-keys {
+    font-size: 11.5px;
+  }
+}
+
+/* ---- Mission line in the HUD's bottom row (ui.js). One line, never a
+   second: the HUD keeps its height. */
+#hud.rich .hold {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#hud.rich .hold[data-kind="mission"] {
+  color: var(--lime);
+  animation: mission-in 0.5s ease-out;
+}
+@keyframes mission-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---- Touch play: the audio toggles shrink to two icons above the stick,
+   clear of the player's vehicle and the dinosaur in the middle. */
+@media (pointer: coarse) {
+  body.playing #audio-buttons,
+  body.playing.paused #audio-buttons {
+    left: max(18px, env(safe-area-inset-left));
+    right: auto;
+    transform: none;
+    bottom: calc(max(20px, env(safe-area-inset-bottom)) + 116px);
+    gap: 8px;
+  }
+  body.playing #audio-buttons button {
+    width: 40px;
+    min-height: 40px;
+    height: 40px;
+    padding: 0;
+    font-size: 0;
+    border-radius: 50%;
+  }
+  body.playing #audio-buttons button::before {
+    font-size: 17px;
+    line-height: 1;
+  }
+  body.playing #music::before {
+    content: "♪";
+  }
+  body.playing #sound::before {
+    content: "🔊";
+    font-size: 15px;
+  }
+  body.playing #sound[aria-pressed="false"]::before {
+    content: "🔇";
+  }
+  body.playing #audio-buttons button[aria-pressed="false"] {
+    opacity: 0.6;
+    text-decoration: line-through;
+  }
+}
+/* ---- End: the 3D view stays full window and keeps orbiting; the winner on
+   top, stats and actions at the bottom, the dinosaur in the clear middle. */
+body.ended {
+  overflow: hidden;
+}
+body.ended #view {
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  min-height: 0;
+  z-index: 2;
+}
+body.ended :is(header, aside, footer) {
+  display: none;
+}
+body.ended #view :is(.tag, .place, #survey, #exit-round, #touch, #hud, #keys, #toasts, #skip) {
+  display: none;
+}
+#end {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: max(18px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right))
+    max(18px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+  pointer-events: none;
+  text-align: center;
+  background:
+    linear-gradient(#0d110fcc, #0d110f00 34%),
+    linear-gradient(#0d110f00 62%, #0d110fd9);
+  opacity: 0;
+  transition: opacity 0.7s;
+}
+#end.in {
+  opacity: 1;
+}
+#end .end-top {
+  padding-top: 26px;
+}
+#end .end-eyebrow {
+  font:
+    700 12px/1.5 ui-monospace,
+    monospace;
+  letter-spacing: 3px;
+  color: #c9cfbf;
+}
+#end h2 {
+  margin: 2px 0 0;
+  font: italic 950 clamp(44px, 13vw, 128px) / 0.92 Arial, sans-serif;
+  letter-spacing: -0.06em;
+  text-transform: uppercase;
+  color: var(--lime);
+  text-shadow: 0 3px 18px #000c;
+  transform: scale(0.9);
+  transition: transform 0.7s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+#end.in h2 {
+  transform: none;
+}
+#end[data-winner="vets"] h2 {
+  color: #8fd8ff;
+}
+#end[data-winner="none"] h2 {
+  color: #f2f3e9;
+}
+#end p {
+  margin: 8px auto 0;
+  max-width: 34em;
+  color: #e6e9de;
+  text-shadow: 0 1px 6px #000;
+  font-size: clamp(14px, 3.6vw, 18px);
+}
+#end-you {
+  font-weight: 700;
+}
+#end-you[data-won="true"] {
+  color: var(--lime);
+}
+#end-you[data-won="false"] {
+  color: #ffb38a;
+}
+#end-stats {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 22px;
+  margin: 0 0 12px;
+}
+#end-stats div {
+  min-width: 64px;
+}
+#end-stats dt {
+  font:
+    700 10px/1.4 ui-monospace,
+    monospace;
+  letter-spacing: 1.4px;
+  color: #aeb5a4;
+  text-transform: uppercase;
+}
+#end-stats dd {
+  margin: 0;
+  font: 700 22px/1.1 Arial;
+}
+#end .end-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  pointer-events: auto;
+}
+#end .end-actions button {
+  min-width: 150px;
+  margin: 0;
+  background: #19201cef;
+}
+#end .end-actions .primary {
+  background: var(--lime);
+  color: #1f2719;
+}
+#end-wait {
+  font-weight: 700;
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  #end .end-top {
+    padding-top: 4px;
+  }
+  #end h2 {
+    font-size: clamp(36px, 9vh + 20px, 72px);
+  }
+  #end p {
+    margin-top: 4px;
+    font-size: 14px;
+  }
+  #end-stats {
+    margin-bottom: 8px;
+  }
+  #end-stats dd {
+    font-size: 17px;
+  }
+  #end .end-actions button {
+    min-height: 40px;
+    padding: 6px 14px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #end,
+  #end h2 {
+    transition: none;
+    animation: none;
+    transform: none;
+  }
+}
+body.ended #audio-buttons {
+  top: max(14px, env(safe-area-inset-top));
+  bottom: auto;
+  left: max(14px, env(safe-area-inset-left));
+  right: auto;
+  transform: none;
+}
+/* No pause before the chase starts: game.js only pauses live play. */
+body[data-phase="intro"] #pause,
+:is(.playing, .full).can-pause[data-phase="intro"] #pause {
+  display: none;
+}
+/* On a phone the selected role's objective replaces the generic intro, so
+   the goal sits above Play and Host without scrolling. */
+@media (max-width: 740px) {
+  aside .intro,
+  aside hr {
+    display: none;
+  }
+  #brief {
+    margin: 8px 0 4px;
+  }
+}
+#room #brief {
+  margin: 0 0 8px;
+}
+/* The audio buttons sit top-left on the result; the title clears them. */
+@media (max-width: 740px) {
+  #end .end-top {
+    padding-top: 52px;
+  }
+}
+#lobby #brief {
+  grid-column: 1 / -1;
+}
+/* A small phone (320x568): a shorter preview keeps the objective, Play and
+   Host on the first screen. */
+@media (max-width: 740px) and (max-height: 600px) {
+  #view {
+    min-height: 28svh;
+  }
+  #brief {
+    padding: 6px 10px;
+  }
+  #brief p {
+    font-size: 13px;
+    line-height: 1.3;
+  }
+  #brief .brief-keys {
+    font-size: 12px;
+  }
+}
+/* A phone's lobby preview is short: compact audio buttons, and on the
+   narrowest the place line gives way to them. */
+@media (max-width: 740px) {
+  body:not(.playing, .ended) #audio-buttons {
+    right: 10px;
+    bottom: 10px;
+  }
+  body:not(.playing, .ended) #audio-buttons button,
+  body.ended #audio-buttons button {
+    min-height: 36px;
+    padding: 6px 9px;
+    font-size: 11px;
+  }
+}
+@media (max-width: 420px) {
+  body:not(.playing, .ended) .place {
+    display: none;
+  }
+}
+/* arena.js's off-screen dinosaur arrow: no use over the result. */
+body.ended #scene > div[aria-hidden="true"] {
+  display: none !important;
+}
+
+/* ---- PLAYER-15 mouse play (UI). Reset camera sits with the corner
+   buttons; arena.js binds it. It shows wherever the camera takes input:
+   the lobby preview, District view and live play; not in the intro or on
+   the result. */
+#reset-camera {
+  width: 44px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+body[data-phase="intro"] #reset-camera,
+body.ended #reset-camera {
+  display: none;
+}
+
+/* Camera hint over the lobby preview, under the arena tag (the HUD's place
+   in play, so nothing else is there). Gone once a round starts. */
+#view-hint {
+  position: absolute;
+  top: 60px;
+  left: 20px;
+  max-width: calc(100% - 40px);
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 2px;
+  background: #19201cd9;
+  color: #e3e8d6;
+  font-size: 12px;
+  line-height: 1.35;
+  pointer-events: none;
+}
+#view-hint .touch {
+  display: none;
+}
+@media (pointer: coarse) {
+  #view-hint .mouse {
+    display: none;
+  }
+  #view-hint .touch {
+    display: inline;
+  }
+}
+body:is(.playing, .full, .ended) #view-hint,
+body:not([data-phase="preview"], [data-phase="waiting"]) #view-hint {
+  display: none;
+}
+
+/* Desktop: the stick and the action button as compact mouse controls in
+   the bottom corners (game.js shows #touch in live play only). */
+@media (hover: hover) and (pointer: fine) {
+  #touch:not([hidden]) {
+    display: flex;
+  }
+  #stick {
+    width: 84px;
+    height: 84px;
+    cursor: grab;
+  }
+  #stick:active {
+    cursor: grabbing;
+  }
+  #thumb {
+    width: 34px;
+    height: 34px;
+  }
+  #action {
+    width: 76px;
+    height: 76px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  #result-chip {
+    right: 38px;
+    bottom: calc(50% + 44px);
+  }
+  body.playing .place {
+    display: none;
+  }
+  /* The audio buttons step up over the action button in play. */
+  body.playing:not(.ended) #audio-buttons {
+    bottom: max(110px, calc(env(safe-area-inset-bottom) + 100px));
+  }
+  /* The keycap bar sits between the two controls and wraps rather than
+     running under them; its camera line takes a row of its own. */
+  #keys {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px 16px;
+    max-width: calc(100% - 260px);
+    white-space: normal;
+    bottom: max(20px, env(safe-area-inset-bottom));
+  }
+  #keys > span {
+    white-space: nowrap;
+  }
+  #keys .mouse {
+    display: block;
+    flex-basis: 100%;
+    text-align: center;
+    color: #c3c8bc;
+    white-space: normal;
+  }
+}
+/* A short window (820x620 and smaller): keycaps shrink so the bar stays two
+   rows between the controls. */
+@media (hover: hover) and (pointer: fine) and (max-width: 900px) {
+  #keys {
+    font-size: 12px;
+    gap: 3px 10px;
+    padding: 6px 10px;
+  }
+  #keys kbd {
+    min-width: 18px;
+    padding: 1px 3px;
+  }
+  #keys kbd.wide {
+    min-width: 34px;
+  }
+}
+
+/* Lobby on a laptop (600 to 820 px tall): the panel scrolls on its own, so
+   a wheel over the 3D preview (which zooms) never has to scroll the page,
+   and Play (or Start) sticks to the panel's bottom edge while the brief and
+   the field guide scroll under it. */
+@media (min-width: 741px) {
+  aside {
+    align-self: stretch;
+    max-height: calc(100svh - 114px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  #play,
+  #start {
+    position: sticky;
+    bottom: 10px;
+    z-index: 1;
+    /* A solid band from the button to the panel's bottom edge and sides, so
+       text scrolling under it never shows below or beside it. */
+    box-shadow:
+      0 -10px 18px 6px #182019,
+      0 40px 0 40px #182019;
+  }
+}
+@media (min-width: 741px) and (max-height: 760px) {
+  aside .eyebrow,
+  aside hr {
+    display: none;
+  }
+  h1 {
+    font-size: clamp(34px, min(5vw, 8svh), 72px);
+    margin: 0 0 8px;
+  }
+  h1 br {
+    display: none;
+  }
+  aside .intro {
+    margin: 0 0 12px;
+    font-size: 14px;
+  }
+}
+
+/* Compact desktop windows: the arrow keycaps go (WASD stays), and the audio
+   buttons rise clear of a keycap bar that wraps to more rows. */
+@media (hover: hover) and (pointer: fine) and (max-width: 900px) {
+  #keys .arrows {
+    display: none;
+  }
+  #keys {
+    max-width: calc(100% - 224px);
+  }
+}
+@media (hover: hover) and (pointer: fine) and (max-width: 740px) {
+  body.playing:not(.ended) #audio-buttons {
+    bottom: 128px;
+  }
+}
+#keys .arrows {
+  font-style: normal;
+}
+
+#keys .nw {
+  white-space: nowrap;
+}
+
+/* The keycap bar only informs: clicks pass through it to the scene and
+   to any button it may sit near. */
+#keys {
+  pointer-events: none;
+}
+
+/* Frozen: Stomp is ignored until the ice thaws (ui.js sets data-frozen on
+   the button and the meter's state); Dismount is never marked. */
+#hud.rich [data-state="frozen"] em {
+  color: #9fdcff;
+}
+#action[data-frozen] {
+  position: relative;
+  color: #cfeaff;
+  border: 2px dashed #9fdcffcc;
+  background: #1b2a33eb;
+}
+#action[data-frozen]::after {
+  content: attr(data-frozen);
+  position: absolute;
+  left: 50%;
+  top: calc(100% - 10px);
+  transform: translateX(-50%);
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #9fdcff;
+  color: #10202a;
+  font: 700 11px/1.1 Arial, sans-serif;
+  white-space: nowrap;
+  text-shadow: none;
+  pointer-events: none;
+}
+#hud.rich .hold[data-kind="frozen"] {
+  color: #9fdcff;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Trackpad line: in the pause guide only (the live bar stays short). */
+#keys .pad {
+  display: none;
+}
+@media (pointer: coarse) {
+  #pause-keys .pad {
+    display: none;
+  }
+}
+#view-hint b {
+  color: var(--lime);
+  font-weight: 700;
+}
+
+/* Surrounded: the HUD's bottom row becomes an orange countdown bar (its
+   width is the time left before the crews win), and the view gets a pulsing
+   frame at its edges. Neither covers the dinosaur. */
+#hud.rich .hold[data-kind="escape"] {
+  margin: 2px -6px -2px;
+  padding: 2px 6px;
+  border-radius: 2px;
+  color: #fff;
+  text-shadow: 0 1px 2px #000;
+  font-size: 12px;
+  letter-spacing: 1px;
+  background:
+    linear-gradient(#ff9a5c, #ff9a5c) left / calc(var(--left, 1) * 100%) 100%
+      no-repeat,
+    #7a3a17;
+  animation: surround-pulse 0.8s ease-in-out infinite alternate;
+}
+/* Shares #scene::after with the lens vignette (its background stays);
+   drawn after #scene in #view (whose canvas would paint over an outline),
+   before the HUD and buttons, which come later and stay on top. */
+body.surrounded #scene::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 0 5px #ff7a33, inset 0 0 40px 10px #ff7a3366;
+  pointer-events: none;
+  animation: surround-frame 0.8s ease-in-out infinite alternate;
+}
+@keyframes surround-pulse {
+  to {
+    filter: brightness(1.25);
+  }
+}
+@keyframes surround-frame {
+  to {
+    box-shadow:
+      inset 0 0 0 5px #ff7a3366,
+      inset 0 0 40px 10px #ff7a3322;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #hud.rich .hold[data-kind="escape"],
+  body.surrounded #scene::after {
+    animation: none;
+  }
+}
+
+/* Narrow phones: with Reset camera in the corner row, Leave drops "arena"
+   so the row clears the arena tag on the left. */
+@media (max-width: 420px) {
+  #exit-round span {
+    display: none;
+  }
+}
+/* Under 375 px the corner row alone fills the top edge: the arena tag goes
+   (the HUD and the lobby panel already say where you are). */
+@media (max-width: 374px) {
+  #view .tag {
+    display: none;
+  }
+}
+
+/* PLAYER-16 HUD. Shot not possible: the meter reads why (GET ≤22 m,
+   BLOCKED) in amber, and the HUD row says how to fix it. */
+#hud.rich .hold[data-kind="approach"] {
+  color: #ffd27a;
+}
+/* DC48 secret food: the bottom row becomes a golden shield pill with a
+   countdown strip (--food, the share of the 10 s left). Same row, same
+   height: nothing under the HUD moves. */
+#hud.rich .hold[data-kind="food"] {
+  position: relative;
+  margin: 2px -6px -2px;
+  padding: 2px 8px 2px 26px;
+  border-radius: 999px;
+  color: #2a1a02;
+  font-size: 12px;
+  letter-spacing: 0.8px;
+  text-shadow: 0 1px 0 #fff3c466;
+  background: linear-gradient(#ffe88f, #f0ae2c);
+  box-shadow:
+    inset 0 0 0 1px #fff0b0aa,
+    0 0 10px #ffc94a66;
+  animation: food-in 0.35s ease-out, food-glow 1.2s ease-in-out 0.35s infinite alternate;
+}
+#hud.rich .hold[data-kind="food"]::before {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: 50%;
+  width: 14px;
+  height: 16px;
+  transform: translateY(-50%);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 16'%3E%3Cpath d='M7 .6 13 3v4.6c0 3.8-2.6 6.6-6 7.8C3.6 14.2 1 11.4 1 7.6V3z' fill='%23fff6cf' stroke='%237a4e00' stroke-width='1.2'/%3E%3Cpath d='M7 3.2v9.6M3.4 6.8h7.2' stroke='%23d18a00' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  filter: drop-shadow(0 0 2px #fff7c8);
+}
+/* The countdown: a dark strip along the pill's foot that shrinks to 0. */
+#hud.rich .hold[data-kind="food"]::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  bottom: 1px;
+  width: calc(var(--food, 1) * (100% - 24px));
+  height: 2px;
+  border-radius: 1px;
+  background: #7a4e00;
+}
+@keyframes food-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+@keyframes food-glow {
+  to {
+    box-shadow:
+      inset 0 0 0 1px #fff7d0,
+      0 0 16px #ffd45c99;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #hud.rich .hold[data-kind="food"] {
+    animation: none;
+  }
+}
+/* Pause guide: role goal, touch controls (touch only), the surround rule,
+   then keys or camera lines. */
+#pause-keys .goal,
+#pause-keys .rule {
+  display: block;
+  max-width: 34em;
+  margin-inline: auto;
+  line-height: 1.35;
+}
+#pause-keys .goal b {
+  color: var(--lime);
+}
+#pause-keys .rule {
+  color: #ffd27a;
+}
+#pause-keys .touch-ctl {
+  display: none;
+}
+@media (pointer: coarse) {
+  #pause-keys > :is(.goal, .rule, .touch-ctl) {
+    display: block;
+  }
+}
+/* Short landscape phones: the guide scrolls inside the panel. */
+@media (max-height: 480px) {
+  #pause-overlay > div {
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
+  }
+}
+#end #end-tip {
+  margin: 6px auto 0;
+  color: #ffd27a;
+  font-size: 14px;
+}
+#end-tip:empty {
+  display: none;
+}
+
+/* End copy on bright snow or pale paving: each line and the stats sit on a
+   dark plate, so contrast never depends on the scene behind. */
+#end .end-eyebrow {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 2px;
+  background: #0d110fcc;
+  color: #e6e9de;
+}
+#end .end-top p:not(:empty),
+#end-stats:not(:empty) {
+  width: fit-content;
+  max-width: min(34em, 100%);
+  margin-inline: auto;
+  padding: 4px 12px;
+  border-radius: 3px;
+  background: #0d110fd9;
+  box-sizing: border-box;
+}
+#end-stats:not(:empty) {
+  padding: 6px 16px;
+}
+#end-stats dt {
+  color: #c9cfbf;
+}
+/* Balanced wrapping: no lone "m" or "s" left on a last line. */
+#end p {
+  text-wrap: balance;
+}
+/* Short landscape (667x320 and the like): every outcome fits, compact; if a
+   long line still overflows, the result scrolls (it takes the pointer only
+   here, where the scene behind has nothing left to show). */
+@media (max-height: 480px) and (orientation: landscape) {
+  #end {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    pointer-events: auto;
+    padding-block: max(8px, env(safe-area-inset-top))
+      max(8px, env(safe-area-inset-bottom));
+  }
+  #end .end-actions {
+    flex-shrink: 0;
+  }
+}
+@media (max-height: 420px) and (orientation: landscape) {
+  #end .end-eyebrow {
+    display: none;
+  }
+  #end .end-top {
+    padding-top: 0;
+  }
+  #end h2 {
+    font-size: clamp(28px, 12vh, 52px);
+  }
+  #end p,
+  #end #end-tip {
+    margin-top: 3px;
+    padding: 2px 10px;
+    font-size: 13px;
+    line-height: 1.3;
+  }
+  #end-stats:not(:empty) {
+    gap: 2px 14px;
+    margin-bottom: 6px;
+    padding: 3px 12px;
+  }
+  #end-stats div {
+    min-width: 0;
+  }
+  #end-stats dt {
+    font-size: 9px;
+  }
+  #end-stats dd {
+    font-size: 15px;
+  }
+  #end .end-actions button {
+    min-height: 40px;
+    padding: 4px 14px;
+  }
+}
+/* Short landscape result: the audio buttons become a column of round icons
+   in the top-left corner, clear of the winner line. Their text stays as the
+   accessible name (font-size 0, as in touch play). */
+@media (max-height: 480px) and (orientation: landscape) {
+  body.ended #audio-buttons {
+    flex-direction: column;
+    gap: 6px;
+  }
+  body.ended #audio-buttons button {
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
+    padding: 0;
+    font-size: 0;
+    border-radius: 50%;
+  }
+  body.ended #audio-buttons button::before {
+    font-size: 16px;
+    line-height: 1;
+  }
+  body.ended #music::before {
+    content: "♪";
+  }
+  body.ended #sound::before {
+    content: "🔊";
+    font-size: 14px;
+  }
+  body.ended #sound[aria-pressed="false"]::before {
+    content: "🔇";
+  }
+  body.ended #audio-buttons button[aria-pressed="false"] {
+    opacity: 0.6;
+  }
+}
+#end-why:empty {
+  display: none;
+}
+/* PLAYER-18 SLEEP: the result banner waits for the sleep scene (arena.js
+   sets the class until the body has settled), then fades in. */
+body.sleep-scene #end.in {
+  opacity: 0;
+}
+
+/* ---- Santa's sleigh HUD (PLAYER-18, ui.js): range and magic recharge
+   instead of range and dart, and the gentle snow-slow line. */
+#hud.rich .role-santa {
+  display: contents;
+}
+#hud.rich:not([data-role="santa"]) .role-santa,
+#hud.rich[data-role="santa"] :is(.role-vet, .role-dino, .role-fire) {
+  display: none;
+}
+#hud.rich [data-m="magic"] u {
+  background: linear-gradient(90deg, #ff5d6c, #ffd36e, #8fe3ff);
+}
+#hud.rich [data-m="magic"][data-state="charging"] u {
+  background: #7d4a58;
+}
+#hud.rich .hold[data-kind="snowed"] {
+  color: #e6f6ff;
+}
+#brief[data-role="santa"] {
+  border-left-color: #e8384f;
+}
+
+/* ---- PLAYER-20 START: the round's objective (arena.js), a compact card
+   at the top centre, clear of the HUD and the corner buttons (arena.js sets
+   its top). It takes no input and fades after a few seconds, or soon after
+   the first move. The toasts step down under it while it shows. */
+#objective {
+  position: absolute;
+  left: 50%;
+  top: 16px;
+  transform: translateX(-50%);
+  z-index: 3;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  width: max-content;
+  max-width: min(400px, calc(100% - 24px));
+  box-sizing: border-box;
+  padding: 7px 16px 8px;
+  border-radius: 6px;
+  background: #19201cd9;
+  color: #fff;
+  text-align: center;
+  pointer-events: none;
+  box-shadow: 0 4px 16px #0005;
+  animation: objective-in 0.4s cubic-bezier(0.2, 1.4, 0.4, 1);
+  transition: opacity 0.5s;
+}
+#objective[hidden] {
+  display: none;
+}
+#objective.out {
+  opacity: 0;
+}
+/* DC46 BRIEF: an arcade headline (heavy italic capitals, hard shadow),
+   one plain sentence under it, then the control hint. */
+#objective .obj-title {
+  font: italic 900 26px/1.05 system-ui, sans-serif;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--lime, #d4f25a);
+  text-shadow:
+    0 2px 0 #000a,
+    2px 3px 0 #0006;
+}
+#objective[data-role="vet"] .obj-title {
+  color: #8fe3ff;
+}
+#objective[data-role="fire"] .obj-title {
+  color: #ffb36b;
+}
+#objective[data-role="santa"] .obj-title {
+  color: #f4f8ff;
+}
+#objective .obj-sub {
+  font: 700 13px/1.3 system-ui, sans-serif;
+}
+#objective .obj-hint {
+  margin-top: 2px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #ffffff1f;
+  font:
+    700 11px/1.4 ui-monospace,
+    monospace;
+  letter-spacing: 0.3px;
+}
+/* ui.js sets the toasts' top inline (under the HUD); while the objective
+   shows at the top, they step down under it instead. */
+#view.objective-top #toasts {
+  top: var(--objective-bottom) !important;
+}
+@keyframes objective-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-8px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #objective {
+    animation: none;
+  }
+}
+/* Narrow screens: a smaller headline; the one-line goal stays. */
+@media (max-width: 600px) {
+  #objective {
+    padding: 5px 12px 6px;
+  }
+  #objective .obj-title {
+    font-size: 20px;
+  }
+  #objective .obj-sub {
+    font-size: 12px;
+  }
+}
+/* Short landscape screens: the HUD takes the top left, so the objective
+   drops to the bottom centre between the stick and the action button. */
+@media (max-height: 520px) {
+  #objective {
+    top: auto !important;
+    bottom: max(14px, env(safe-area-inset-bottom));
+    max-width: min(400px, calc(100% - 300px));
+  }
+  #objective .obj-title {
+    font-size: 20px;
+  }
+  #objective .obj-sub {
+    font-size: 12px;
+  }
+}
+body.ended #objective,
+body:has(#pause-overlay:not([hidden])) #objective {
+  display: none;
+}
+
+/* ---- PLAYER-21 CORE: language picker, and room for longer languages. ---- */
+.aside-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.aside-top .eyebrow {
+  min-width: 0;
+}
+.lang-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex: none;
+}
+.lang-pick label {
+  display: inline-flex;
+  margin: 0;
+  color: #aeb5a4;
+}
+.lang-pick svg {
+  width: 16px;
+  height: 16px;
+}
+aside #lang {
+  width: auto;
+  max-width: 11em;
+  min-height: 36px;
+  margin: 0;
+  padding: 6px 10px;
+  font: 700 13px Arial, sans-serif;
+}
+@media (pointer: coarse) {
+  aside #lang {
+    min-height: 44px;
+  }
+}
+.vh {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* Longer languages: lines wrap between words; a word breaks only as a last
+   resort, and the big titles are sized so whole native words fit. */
+aside button,
+#corner button,
+#audio-buttons button,
+#pause-overlay button,
+.end-actions button,
+#objective,
+footer span {
+  overflow-wrap: break-word;
+}
+@media (min-width: 741px) {
+  :is(:lang(hy), :lang(ru), :lang(de)) h1 {
+    font-size: clamp(34px, 4.4vw, 76px);
+    letter-spacing: -0.05em;
+  }
+}
+/* The title never runs past the panel: the inner .h1-fit takes the size the
+   layout gives the h1 (1em) or less, so that the language's longest word
+   ("Հանրապետության", "Республики", "République.") fits the panel's width
+   whole. --h1-word is that word's width in em, measured per language. */
+aside {
+  container-type: inline-size;
+}
+h1 .h1-fit {
+  display: block;
+  font-weight: inherit;
+  font-size: min(1em, calc(100cqi / var(--h1-word, 4.6)));
+}
+:lang(en) h1 { --h1-word: 4.6; }
+:lang(ru) h1 { --h1-word: 5.6; }
+:lang(hy) h1 { --h1-word: 9.6; }
+:lang(fr) h1 { --h1-word: 5.5; }
+:lang(es) h1 { --h1-word: 5; }
+:lang(de) h1 { --h1-word: 4.7; }
+:lang(hy) #end h2 {
+  font-size: clamp(24px, 7.6vw, 96px);
+}
+:is(:lang(ru), :lang(de), :lang(fr), :lang(es)) #end h2 {
+  font-size: clamp(28px, 10vw, 112px);
+}
+#end h2 {
+  overflow-wrap: break-word;
+}
+/* Toasts: centred on the whole view, wrapping inside it rather than running
+   off both sides (left: 50% alone left them half the width). */
+#toasts {
+  width: max-content;
+  max-width: calc(100% - 24px);
+}
+.toast {
+  white-space: normal;
+  text-align: center;
+}
+/* The round control: a two-word label takes two lines in the ring. */
+#action {
+  white-space: normal;
+  overflow-wrap: normal;
+  padding: 0 6px;
+  text-align: center;
+}
+/* The HUD's status line wraps rather than cutting the sentence off. */
+html:not(:lang(en)) #hud.rich .hold {
+  white-space: normal;
+  text-overflow: clip;
+}
+/* Narrow screens: meters wrap their value under a long label, the arena tag
+   keeps clear of the corner buttons, and the audio buttons of the place. */
+@media (max-width: 600px) {
+  html:not(:lang(en)) #hud.rich {
+    column-gap: 10px;
+    letter-spacing: 0;
+  }
+  html:not(:lang(en)) #hud.rich .m {
+    flex-wrap: wrap;
+    row-gap: 1px;
+  }
+  html:not(:lang(en)) #hud.rich i {
+    min-width: 16px;
+  }
+  .tag {
+    max-width: calc(100% - 250px);
+    white-space: normal;
+    line-height: 1.25;
+  }
+  #corner #survey {
+    max-width: 104px;
+    white-space: normal;
+    line-height: 1.1;
+    padding-inline: 8px;
+  }
+  #audio-buttons {
+    max-width: calc(100% - 172px);
+  }
+  #audio-buttons button {
+    white-space: normal;
+    line-height: 1.15;
+  }
+}
+/* In play the corner holds four buttons: the tag wraps in the space left. */
+@media (max-width: 600px) {
+  body.playing .tag {
+    max-width: max(72px, calc(100% - 296px));
+  }
+}
+/* Short landscape phones: the audio buttons wrap clear of the place line. */
+@media (max-height: 480px) and (orientation: landscape) {
+  #audio-buttons {
+    max-width: calc(100% - 200px);
+  }
+  #audio-buttons button {
+    white-space: normal;
+    line-height: 1.15;
+  }
+}
+
+/* ---- PLAYER-26 multiplayer host setup (index.html #mp, ui.js): a framed
+   group under Play solo, so hosting reads as its own choice. */
+#mp {
+  grid-column: 1 / -1;
+  margin-top: 14px;
+  padding: 10px 12px 8px;
+  border: 1px solid #485047;
+  border-radius: 4px;
+  background: #ffffff06;
+}
+#mp-h {
+  font:
+    700 11px/1.5 ui-monospace,
+    monospace;
+  letter-spacing: 1.4px;
+  color: var(--lime);
+  margin-bottom: 6px;
+}
+#mp label {
+  color: #aeb5a4;
+  letter-spacing: 0.6px;
+  margin-bottom: 4px;
+}
+#mp-note {
+  margin: 6px 0 2px;
+  font-size: 13px;
+  line-height: 1.38;
+}
+#mp-note span {
+  display: block;
+}
+#mp-note .mp-split {
+  color: #f2f3e9;
+  font-weight: 700;
+}
+#lobby #mp button {
+  margin-bottom: 0;
+}
+#brief[data-role="random"] {
+  border-left-color: #aeb5a4;
+}
+
+/* Live seats while the room fills: joined humans, open human seats, bots. */
+/* Always four seats (humans wanted plus bots): one row of four, or a
+   balanced 2x2 when the panel is too narrow for four labels, never 3+1. */
+#room {
+  container-type: inline-size;
+}
+#seats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+}
+#seats[hidden] {
+  display: none;
+}
+#seats li {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 4px;
+  border-radius: 3px;
+  font:
+    700 11px/1.2 ui-monospace,
+    monospace;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  white-space: nowrap;
+  text-align: center;
+}
+@container (max-width: 359px) {
+  #seats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+/* While the room fills the panel drops the intro line and rule, so the
+   heading, the seats, Copy invite and Leave fit a short window. */
+body[data-phase="waiting"] aside :is(.intro, hr) {
+  display: none;
+}
+#seats li i {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+#seats [data-seat="in"] {
+  background: #d0fa6926;
+  border: 1px solid var(--lime);
+  color: #f2f3e9;
+}
+#seats [data-seat="in"] i {
+  background: var(--lime);
+}
+#seats [data-seat="open"] {
+  border: 1px dashed #8a9384;
+  color: #c3c8bc;
+}
+#seats [data-seat="open"] i {
+  border: 1.5px solid #c3c8bc;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #seats [data-seat="open"] i {
+    animation: seat-wait 1.4s ease-in-out infinite;
+  }
+}
+@keyframes seat-wait {
+  50% {
+    opacity: 0.25;
+  }
+}
+#seats [data-seat="bot"] {
+  background: #ffffff0a;
+  border: 1px solid #485047;
+  color: #8a9384;
+}
+#seats [data-seat="bot"] i {
+  border-radius: 2px;
+  background: #6b7466;
+}
+/* Short landscape phone and small phones: tighter host group and seats. */
+@media (max-height: 480px) and (orientation: landscape), (max-width: 740px) and (max-height: 600px) {
+  #mp {
+    margin-top: 8px;
+    padding: 6px 9px 4px;
+  }
+  #mp-note {
+    font-size: 12px;
+    line-height: 1.3;
+    margin-top: 4px;
+  }
+  #seats {
+    gap: 4px;
+    margin-bottom: 6px;
+  }
+  #seats li {
+    padding: 4px 3px;
+  }
+}
+/* A phone on its side has no height for the big title while the room
+   fills: the seats and status say what happens, Copy and Leave stay in
+   view. */
+@media (max-height: 480px) and (orientation: landscape) {
+  body[data-phase="waiting"] aside h1,
+  body[data-phase="waiting"] #brief[data-role="random"] .brief-keys {
+    display: none;
+  }
+}
+/* A short desktop window while the room fills: a smaller title keeps the
+   heading, seats, Copy invite and Leave in one view. */
+@media (min-width: 741px) and (max-height: 820px) {
+  body[data-phase="waiting"] aside h1 {
+    font-size: clamp(34px, 6.5svh, 64px);
+    margin: 6px 0 10px;
+  }
+}
+/* A phone on its side hides the header and footer, so the panel gets the
+   full height back (the laptop rule above reserves 114 px for them). */
+@media (min-width: 741px) and (max-height: 480px) and (orientation: landscape) {
+  aside {
+    max-height: 100svh;
+  }
+}
+
+/* ==== PLAYER-28 HUD: a small, legible live HUD and safe-area edges. ====
+   FULL sets viewport-fit=cover, so the page now runs under the notch and
+   the home indicator: every edge control adds the inset to its margin. The
+   variables are 0 where there is no inset (and on desktop). */
+:root {
+  --sa-t: env(safe-area-inset-top, 0px);
+  --sa-r: env(safe-area-inset-right, 0px);
+  --sa-b: env(safe-area-inset-bottom, 0px);
+  --sa-l: env(safe-area-inset-left, 0px);
+}
+
+/* The arena tag says LIVE ROUND, which the HUD itself already shows: it
+   goes in play and gives its row back to the scene. */
+body.playing #view .tag {
+  display: none;
+}
+
+/* The HUD: a compact translucent card in the top-left corner, three
+   meters a row (TIME RAGE SECTIONS / VANS and the role's two), sized to
+   its content instead of a reserved width. */
+body.playing #hud.rich {
+  top: calc(var(--sa-t) + 10px);
+  left: calc(var(--sa-l) + 12px);
+  right: auto;
+  width: auto;
+  min-width: 0;
+  min-height: 0;
+  max-width: calc(100% - var(--sa-l) - var(--sa-r) - 24px);
+  box-sizing: border-box;
+  grid-template-columns: repeat(3, max-content);
+  gap: 2px 12px;
+  padding: 5px 9px 6px;
+  border-radius: 6px;
+  background: #19201cd4;
+  text-shadow: 0 1px 1px #0008;
+  font-size: 10.5px;
+  line-height: 1.35;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+}
+body.playing #hud.rich .m {
+  flex-wrap: nowrap;
+  gap: 5px;
+}
+body.playing #hud.rich i {
+  flex: none;
+  width: 30px;
+  min-width: 0;
+  height: 4px;
+}
+body.playing #hud.rich em {
+  min-width: 3ch;
+}
+/* Riding: the speed line takes the two cells the stomp meter left. */
+body.playing #hud.rich[data-roll="true"] .roll {
+  grid-column: span 2;
+}
+/* The status line (hold, freeze, mission, warnings) no longer reserves an
+   empty row: it hangs under the card only while it has something to say,
+   outside the box, so the box (and the camera framing that avoids it)
+   never changes size. */
+body.playing #hud.rich .hold {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  width: max-content;
+  max-width: min(46em, calc(100vw - var(--sa-l) - var(--sa-r) - 24px));
+  min-height: 0;
+  margin: 0;
+  padding: 3px 9px;
+  border-radius: 5px;
+  background: #19201cd9;
+  font-size: 11px;
+  line-height: 1.3;
+  box-sizing: border-box;
+}
+/* Outside the box it can wrap instead of cutting a warning off. */
+body.playing #hud.rich .hold {
+  white-space: normal;
+  text-overflow: clip;
+}
+body.playing #hud.rich .hold:empty {
+  display: none;
+}
+body.playing #hud.rich .hold[data-kind="escape"] {
+  margin: 0;
+  padding: 3px 9px;
+  font-size: 12px;
+}
+/* DC50 food shield in play: the dark status plate above must not swallow
+   the golden pill (dark text on dark plate). Restore the gold, keep room
+   for the shield icon and the countdown strip, and round corners that
+   still read when a long locale wraps to two lines. */
+body.playing #hud.rich .hold[data-kind="food"] {
+  margin: 0;
+  padding: 3px 10px 4px 27px;
+  border-radius: 12px;
+  color: #241600;
+  font-size: 12px;
+  font-weight: 700;
+  text-shadow: 0 1px 0 #fff3c480;
+  background: linear-gradient(#ffe88f, #f0ae2c);
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  body.playing #hud.rich .hold[data-kind="food"] {
+    padding: 2px 9px 4px 26px;
+    font-size: 11px;
+  }
+}
+
+/* Portrait phones and narrow windows: two meters a row, under the corner
+   buttons (they need the full top edge). */
+@media (max-width: 560px) {
+  body.playing #hud.rich {
+    top: calc(var(--sa-t) + 62px);
+    grid-template-columns: repeat(2, max-content);
+    column-gap: 10px;
+    font-size: 10px;
+    letter-spacing: 0;
+  }
+  body.playing #hud.rich[data-roll="true"] .roll {
+    grid-column: 1 / -1;
+  }
+  body.playing #hud.rich i {
+    width: 26px;
+  }
+}
+/* A long label or value on the narrowest screens: the bar gives way first. */
+@media (max-width: 374px) {
+  body.playing #hud.rich i {
+    width: 16px;
+  }
+}
+
+/* Short landscape (a phone on its side, Safari with its bars: 850x335,
+   744x295): smaller type, the corner row slimmer, and the HUD beside it. */
+@media (max-height: 480px) and (orientation: landscape) {
+  body.playing #hud.rich {
+    top: calc(var(--sa-t) + 8px);
+    left: calc(var(--sa-l) + 10px);
+    padding: 4px 8px 5px;
+    gap: 1px 10px;
+    font-size: 9.5px;
+    line-height: 1.3;
+    letter-spacing: 0;
+  }
+  body.playing #hud.rich i {
+    width: 24px;
+  }
+  body.playing #hud.rich .hold {
+    font-size: 10.5px;
+    padding: 2px 8px;
+  }
+  body.playing #corner {
+    top: calc(var(--sa-t) + 8px);
+    right: calc(var(--sa-r) + 10px);
+    gap: 6px;
+  }
+  body.playing #corner button {
+    min-height: 38px;
+    padding: 4px 10px;
+  }
+  body.playing :is(#pause, #fullscreen, #reset-camera) {
+    width: 38px;
+    padding: 0;
+  }
+}
+@media (max-height: 340px) and (orientation: landscape) {
+  body.playing #hud.rich {
+    top: calc(var(--sa-t) + 6px);
+  }
+  body.playing #corner {
+    top: calc(var(--sa-t) + 6px);
+  }
+  body.playing #corner button {
+    min-height: 36px;
+  }
+  body.playing :is(#pause, #fullscreen, #reset-camera) {
+    width: 36px;
+  }
+}
+
+/* Desktop: the same card, a touch larger. */
+@media (hover: hover) and (pointer: fine) and (min-width: 561px) and (min-height: 481px) {
+  body.playing #hud.rich {
+    top: calc(var(--sa-t) + 14px);
+    left: calc(var(--sa-l) + 16px);
+    font-size: 11px;
+    gap: 3px 14px;
+    padding: 6px 11px 7px;
+  }
+  body.playing #hud.rich i {
+    width: 36px;
+  }
+}
+
+/* ---- Safe areas for the edge controls (viewport-fit=cover). */
+#corner {
+  top: calc(var(--sa-t) + 14px);
+  right: calc(var(--sa-r) + 16px);
+}
+#skip {
+  top: calc(var(--sa-t) + 16px);
+  right: calc(var(--sa-r) + 16px);
+}
+body:is(.playing, .full) #skip {
+  top: calc(var(--sa-t) + 68px);
+}
+#toasts {
+  top: calc(var(--sa-t) + 20px);
+}
+#view .tag {
+  top: calc(var(--sa-t) + 20px);
+  left: calc(var(--sa-l) + 20px);
+}
+.place {
+  left: calc(var(--sa-l) + 20px);
+  bottom: calc(var(--sa-b) + 20px);
+}
+/* The stick and the round control: clear of the notch side and above the
+   home indicator, not on them. */
+#touch {
+  left: calc(var(--sa-l) + 16px);
+  right: calc(var(--sa-r) + 16px);
+  bottom: calc(var(--sa-b) + 16px);
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  #touch {
+    left: calc(var(--sa-l) + 12px);
+    right: calc(var(--sa-r) + 12px);
+    bottom: calc(var(--sa-b) + 10px);
+  }
+}
+#audio-buttons {
+  right: calc(var(--sa-r) + 16px);
+  bottom: calc(var(--sa-b) + 16px);
+}
+@media (pointer: coarse) {
+  body.playing #audio-buttons,
+  body.playing.paused #audio-buttons {
+    left: calc(var(--sa-l) + 16px);
+    bottom: calc(var(--sa-b) + 132px);
+  }
+}
+@media (pointer: coarse) and (max-height: 480px) and (orientation: landscape) {
+  body.playing #audio-buttons,
+  body.playing.paused #audio-buttons {
+    left: calc(var(--sa-l) + 12px);
+    bottom: calc(var(--sa-b) + 122px);
+    gap: 6px;
+  }
+  body.playing #audio-buttons button {
+    width: 38px;
+    min-height: 38px;
+    height: 38px;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  body.playing:not(.ended) #audio-buttons {
+    bottom: calc(var(--sa-b) + 110px);
+  }
+  #keys {
+    bottom: calc(var(--sa-b) + 20px);
+  }
+}
+body.ended #audio-buttons {
+  top: calc(var(--sa-t) + 14px);
+  left: calc(var(--sa-l) + 14px);
+}
+/* The result screen: content clear of every inset. */
+#end {
+  padding: calc(var(--sa-t) + 18px) calc(var(--sa-r) + 18px) calc(var(--sa-b) + 18px)
+    calc(var(--sa-l) + 18px);
+}
+/* A phone on its side in Safari (335 px and less): the result's title,
+   lines and stats shrink so Play again and Leave stay on screen. */
+@media (max-height: 380px) and (orientation: landscape) {
+  #end .end-top {
+    padding-top: 0;
+  }
+  #end .end-eyebrow {
+    font-size: 10px;
+  }
+  :root #end h2 {
+    font-size: clamp(28px, 6vh + 12px, 46px);
+    margin-block: 2px;
+  }
+  #end p {
+    margin-top: 2px;
+    font-size: 13px;
+    line-height: 1.3;
+  }
+  #end-stats {
+    margin-bottom: 6px;
+  }
+  #end-stats dd {
+    font-size: 15px;
+  }
+  #end .end-actions button {
+    min-height: 38px;
+    padding: 4px 14px;
+  }
+}
+
+/* ---- LONDON29 UI: the map picker in the lobby, the room's map line, and
+   field guide lines for one map only (html[data-map], set by i18n.js and
+   the loader). */
+html:not([data-map="london"]) .map-london,
+html:not([data-map="paris"]) .map-paris,
+html:not([data-map="dubai"]) .map-dubai {
+  display: none;
+}
+#lobby label[for="map"],
+#lobby #map,
+#lobby #map-note {
+  grid-column: 1 / -1;
+}
+#map-note {
+  margin: 0 0 12px;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: #aeb5a4;
+}
+#map:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+#room-map {
+  margin: 0 0 8px;
+  font:
+    700 11px/1.5 ui-monospace,
+    monospace;
+  letter-spacing: 1px;
+  color: #aeb5a4;
+}
+html:is([data-map="london"], [data-map="paris"], [data-map="dubai"]) #room-map {
+  color: #f2f3e9;
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  #map-note {
+    display: none;
+  }
+}
+/* The London title is one word ("Westminster.", measured in em with the
+   h1 font plus a margin), wider than any Yerevan heading word. */
+html[data-map="london"] h1 { --h1-word: 5.5; }
+html[data-map="london"]:lang(ru) h1 { --h1-word: 6.05; }
+html[data-map="london"]:lang(hy) h1 { --h1-word: 7.5; }
+/* DC35: the Paris title is one word too ("Trocadéro."), about as wide. */
+html[data-map="paris"] h1 { --h1-word: 5.3; }
+html[data-map="paris"]:lang(ru) h1 { --h1-word: 5.9; }
+html[data-map="paris"]:lang(hy) h1 { --h1-word: 6.6; }
+/* DC43: the Dubai title is one word too ("Downtown."). */
+html[data-map="dubai"] h1 { --h1-word: 5.4; }
+html[data-map="dubai"]:lang(ru) h1 { --h1-word: 5.7; }
+html[data-map="dubai"]:lang(hy) h1 { --h1-word: 7.4; }
+/* LONDON29: the lobby's swimming tip (London only) and the action button's
+   "Jump out" label while the dinosaur swims (ui.js data-swim; game.js keeps
+   the button's own text, hidden under it). */
+#lobby :is(#map-swim, #map-swim-paris, #map-lake-dubai) {
+  grid-column: 1 / -1;
+  margin: -6px 0 12px;
+  padding: 6px 9px;
+  border-left: 3px solid #6ec8ff;
+  background: #6ec8ff14;
+  font-size: 12.5px;
+  line-height: 1.38;
+  color: #dbe9f2;
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  #lobby :is(#map-swim, #map-swim-paris, #map-lake-dubai) {
+    margin-top: 0;
+    font-size: 11.5px;
+    line-height: 1.3;
+  }
+}
+#action[data-swim] {
+  font-size: 0;
+  color: #9fdcff;
+  border: 2px solid #6ec8ffcc;
+  background: #12303fe6;
+}
+#action[data-swim]::before {
+  content: attr(data-swim);
+  font: 700 13px/1.1 Arial, sans-serif;
+  white-space: normal;
+  text-align: center;
+  padding: 0 6px;
+}
+@media (hover: hover) and (pointer: fine) {
+  #action[data-swim]::before {
+    font-size: 12px;
+  }
+}
+#hud.rich .hold[data-kind="swim"] {
+  color: #9fdcff;
+}
+
+/* ==== UX30 LAYOUT: a lobby whose role and Play show on the first screen
+   (the destinations moved to the header rail, DC31 below). The lobby
+   stacks as one column so `order` can move the long texts (role brief,
+   London swim tip) below Play where height is short. */
+/* The select stays as a compatibility path only. */
+body:has(#locations) :is(#map, #map-note, label[for="map"]) {
+  display: none;
+}
+
+#lobby:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+}
+#lobby label[for="role"] {
+  order: 1;
+}
+#lobby #role {
+  order: 2;
+}
+#lobby #brief {
+  order: 3;
+}
+#lobby #play {
+  order: 4;
+}
+/* The swimming tip is a hint, not a choice: after Play (the round repeats
+   it in the HUD and the action button). */
+#lobby :is(#map-swim, #map-swim-paris, #map-lake-dubai) {
+  order: 5;
+  margin: 12px 0 0;
+}
+#lobby #mp {
+  order: 6;
+}
+
+/* Portrait phones: a shorter preview, and the role's brief after Play, so
+   the title, both cities, the role and Play fit the first screen (390x760,
+   the phone with its browser bars). */
+@media (max-width: 740px) and (max-height: 860px) {
+  #view {
+    min-height: 34svh;
+  }
+  #lobby #brief {
+    order: 5;
+    margin: 12px 0 0;
+  }
+  #lobby :is(#map-swim, #map-swim-paris, #map-lake-dubai) {
+    order: 5;
+  }
+}
+@media (max-width: 740px) and (max-height: 700px) {
+  #view {
+    min-height: 30svh;
+  }
+  #lobby :is(#map-swim, #map-swim-paris, #map-lake-dubai) {
+    display: none;
+  }
+}
+@media (max-width: 740px) and (max-height: 600px) {
+  #view {
+    min-height: 24svh;
+  }
+}
+/* Short landscape (a phone on its side, 844x328 or 667x310 with its
+   browser bars): city, role and Play first; the brief and the host group
+   follow on scroll, the swim tip waits for the round. */
+@media (max-height: 480px) and (orientation: landscape) {
+  #lobby #brief {
+    order: 5;
+    margin: 8px 0 0;
+  }
+  #lobby :is(#map-swim, #map-swim-paris, #map-lake-dubai) {
+    display: none;
+  }
+  .aside-top {
+    justify-content: flex-end;
+  }
+}
+/* Wide but short (844x328): the panel scrolls with Play stuck to its foot,
+   so the panel keeps less above Play for it never to sit over the cities
+   or the role. */
+@media (min-width: 741px) and (max-height: 480px) and (orientation: landscape) {
+  aside {
+    padding-block: 8px;
+  }
+  aside h1 {
+    font-size: 24px;
+    margin: 2px 0 2px;
+  }
+}
+
+/* UX30 LAYOUT follow-up. Short landscape phones: the preview's badges (the
+   arena tag and the place line) said what the panel already says and sat
+   under District view and the audio buttons in longer languages. */
+@media (max-height: 480px) and (orientation: landscape) {
+  body:not(.playing, .ended) :is(.tag, .place) {
+    display: none;
+  }
+  aside h1 {
+    margin-bottom: 8px;
+  }
+}
+/* WebKit sizes a native select to its text and ignores min-height: drawn
+   selects keep the 44 px (40 px where short) touch height everywhere. */
+#lobby select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 30px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23f2f3e9' stroke-width='1.6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 10px 6px;
+  line-height: 1.2;
+}
+/* Where the brief follows Play, the host group comes first: Play with
+   friends shows right under Play instead of after the role's long text. */
+@media (max-width: 740px) and (max-height: 860px),
+  (max-height: 480px) and (orientation: landscape) {
+  #lobby #mp {
+    order: 5;
+  }
+  #lobby #brief,
+  #lobby :is(#map-swim, #map-swim-paris, #map-lake-dubai) {
+    order: 6;
+  }
+}
+/* Sticky Play's band reaches only 10 px below the button (the host group
+   keeps 14 px of margin), so it never paints over Host or the room size
+   once the panel scrolls past it. */
+@media (min-width: 741px) {
+  #play,
+  #start {
+    box-shadow:
+      0 -10px 18px 6px #182019,
+      0 10px 0 0 #182019;
+  }
+}
+/* Narrow screens: District view wraps to two lines in longer languages
+   (48 px tall), so the camera hint starts below it. */
+@media (max-width: 600px) {
+  #view-hint {
+    top: 68px;
+  }
+}
+/* A laptop-height window: Play with friends under Play too, so hosting
+   shows on the first screen beside solo play; the brief follows. */
+@media (min-width: 741px) and (max-height: 820px) {
+  #lobby #mp {
+    order: 5;
+  }
+  #lobby #brief,
+  #lobby :is(#map-swim, #map-swim-paris, #map-lake-dubai) {
+    order: 6;
+  }
+  #lobby #brief {
+    margin: 12px 0 0;
+  }
+}
+@media (max-width: 740px) {
+  aside h1 {
+    margin-bottom: 12px;
+  }
+}
+
+/* ==== DC31 LOCATION: the destination rail (index.html #destinations,
+   filled and wired by shell.js) is the header's centre: logo, rail, tag
+   line on a desktop; on a phone the rail takes the header row above the
+   preview, on its side too. One button per city, a small landmark icon,
+   the name and the scene; the current city lime with a dark bar. More
+   cities than fit scroll sideways, with fades and step arrows on the side
+   that has more. */
+header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 16px;
+}
+header strong {
+  justify-self: start;
+  white-space: nowrap;
+}
+header strong b {
+  font-weight: inherit;
+}
+header .tagline {
+  justify-self: end;
+  white-space: nowrap;
+}
+#destinations {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: min(780px, 60vw);
+}
+#locations-h {
+  flex: none;
+  color: #aeb5a4;
+  font-size: 10px;
+}
+#locations {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+#locations::-webkit-scrollbar {
+  display: none;
+}
+#locations button {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  margin: 0;
+  padding: 6px 16px 6px 8px;
+  scroll-snap-align: center;
+  text-align: left;
+  color: #e4e8dc;
+  background: #202924;
+  border: 1px solid #4d5649;
+  border-radius: 6px;
+  letter-spacing: 0;
+}
+#locations .city-icon {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 3px;
+  border-radius: 4px;
+  background: #ffffff0f;
+}
+#locations .city-txt {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  letter-spacing: 0;
+}
+#locations .city-name {
+  font:
+    800 16px/1.1 Arial,
+    Helvetica,
+    sans-serif;
+  letter-spacing: -0.2px;
+  white-space: nowrap;
+}
+#locations .city-country {
+  white-space: nowrap;
+  font:
+    700 11px/1.15 Arial,
+    Helvetica,
+    sans-serif;
+  letter-spacing: 0.2px;
+  color: #aeb5a4;
+}
+#locations button[aria-pressed="true"] {
+  color: #1f2719;
+  background: var(--lime);
+  border-color: var(--lime);
+  box-shadow: inset 0 -3px 0 #1f2719;
+  cursor: default;
+}
+#locations button[aria-pressed="true"] .city-country {
+  color: #34401f;
+}
+#locations button[aria-pressed="true"] .city-icon {
+  background: #1f271914;
+}
+#locations button[aria-pressed="false"]:hover {
+  background: #2a352e;
+  border-color: var(--lime);
+}
+#locations button:focus-visible {
+  outline: 3px solid #f2f3e9;
+  outline-offset: 1px;
+}
+#destinations[data-locked="true"] #locations button {
+  cursor: default;
+}
+/* In a room the city is the room's: a padlock says it cannot change. */
+#destinations[data-locked="true"] #locations button::after {
+  content: "";
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-left: 2px;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Crect x='2' y='6' width='10' height='7' rx='1.5'/%3E%3Cpath d='M4.3 6V4.4a2.7 2.7 0 0 1 5.4 0V6' fill='none' stroke='%23000' stroke-width='1.6'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Crect x='2' y='6' width='10' height='7' rx='1.5'/%3E%3Cpath d='M4.3 6V4.4a2.7 2.7 0 0 1 5.4 0V6' fill='none' stroke='%23000' stroke-width='1.6'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+/* More cities than the rail holds. */
+.rail-step {
+  display: none;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  font-size: 22px;
+  line-height: 1;
+  background: #19201c;
+}
+#destinations:is([data-more="start"], [data-more="both"])
+  .rail-step[data-step="-1"],
+#destinations:is([data-more="end"], [data-more="both"])
+  .rail-step[data-step="1"] {
+  display: flex;
+}
+#destinations[data-more="end"] #locations {
+  mask-image: linear-gradient(90deg, #000 82%, transparent);
+}
+#destinations[data-more="start"] #locations {
+  mask-image: linear-gradient(270deg, #000 82%, transparent);
+}
+#destinations[data-more="both"] #locations {
+  mask-image: linear-gradient(
+    90deg,
+    transparent,
+    #000 14%,
+    #000 86%,
+    transparent
+  );
+}
+
+/* A narrower desktop: the tag line gives the rail its room. */
+@media (max-width: 1100px) {
+  header .tagline {
+    display: none;
+  }
+  header {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  #destinations {
+    justify-self: center;
+    max-width: 100%;
+  }
+}
+/* Phones: the rail is the header row, after the logo mark alone. */
+@media (max-width: 740px) {
+  header {
+    height: auto;
+    min-height: 56px;
+    padding-block: 1px;
+    column-gap: 8px;
+  }
+  header strong b,
+  #locations-h {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  header strong i {
+    margin: 0;
+    font-size: 26px;
+  }
+  #destinations {
+    justify-self: stretch;
+    justify-content: center;
+    gap: 4px;
+  }
+  #locations {
+    gap: 6px;
+    padding: 4px;
+  }
+  #locations button {
+    min-height: 46px;
+    padding: 4px 12px 4px 6px;
+    gap: 8px;
+  }
+  #locations .city-icon {
+    width: 28px;
+    height: 28px;
+  }
+  #locations .city-name {
+    font-size: 16px;
+  }
+  #locations .city-country {
+    font-size: 10.5px;
+  }
+  .rail-step {
+    width: 26px;
+  }
+}
+/* DC35: three cities on a 360-430 px phone. The icons stay only on the
+   current city and the buttons tighten, so Yerevan, London and Paris fit
+   the row without scrolling (the step arrows still cover longer words). */
+@media (max-width: 440px) and (orientation: portrait) {
+  header {
+    column-gap: 4px;
+  }
+  header strong i {
+    font-size: 20px;
+  }
+  #destinations {
+    gap: 2px;
+  }
+  #locations {
+    gap: 4px;
+    padding: 4px 2px;
+  }
+  #locations button {
+    gap: 5px;
+    padding: 4px 8px;
+  }
+  #locations button[aria-pressed="true"] {
+    padding-left: 4px;
+  }
+  #locations button[aria-pressed="false"] .city-icon {
+    display: none;
+  }
+  #locations .city-icon {
+    width: 24px;
+    height: 24px;
+    padding: 2px;
+  }
+  #locations .city-name {
+    font-size: 15px;
+  }
+  #locations .city-country {
+    font-size: 9.5px;
+    letter-spacing: 0;
+  }
+}
+/* DC43: a fourth city (Dubai). Below 400 px the buttons tighten again so
+   the row still fits; the step arrows scroll anything longer. */
+@media (max-width: 400px) and (orientation: portrait) {
+  #locations {
+    gap: 2px;
+  }
+  #locations button {
+    gap: 3px;
+    padding: 4px 5px;
+  }
+  #locations .city-name {
+    font-size: 13.5px;
+  }
+  #locations .city-country {
+    font-size: 8.5px;
+  }
+}
+/* A phone on its side kept no header at all: the rail comes back as a
+   48 px row over the preview and the panel, which give it the height. */
+@media (max-height: 480px) and (orientation: landscape) {
+  header {
+    display: grid;
+    height: 48px;
+    min-height: 0;
+    padding-block: 0;
+    padding-inline: max(12px, env(safe-area-inset-left))
+      max(12px, env(safe-area-inset-right));
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 8px;
+  }
+  header .tagline {
+    display: none;
+  }
+  header strong b,
+  #locations-h {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  header strong i {
+    margin: 0;
+    font-size: 22px;
+  }
+  #destinations {
+    justify-self: center;
+    max-width: 100%;
+  }
+  #locations {
+    padding: 4px;
+  }
+  #locations button {
+    min-height: 40px;
+    padding: 3px 12px 3px 5px;
+    gap: 8px;
+  }
+  #locations .city-icon {
+    width: 26px;
+    height: 26px;
+  }
+  #locations .city-name {
+    font-size: 16px;
+  }
+  #locations .city-country {
+    font-size: 10px;
+  }
+  body:not(.playing, .full, .ended, .pseudo-full, .immersive-fallback) main {
+    min-height: calc(100svh - 48px);
+  }
+  body:not(.playing, .full, .ended, .pseudo-full, .immersive-fallback) #view {
+    height: calc(100svh - 48px);
+  }
+  body:not(.playing, .full, .ended, .pseudo-full, .immersive-fallback) aside {
+    max-height: calc(100svh - 48px);
+  }
+}
+
+/* DC31 owner update: one location per country, named on the rail as
+   country over city. The panel no longer repeats it as a giant title: the
+   heading stays for screen readers and the panel's outline, and the scene
+   (Republic Square, Westminster at Christmas) is a small caption on the
+   language row. The preview's place badge said the same: lobby only. */
+aside h1 {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+aside .aside-top .eyebrow {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex: 1 1 8em;
+  overflow-wrap: break-word;
+  font:
+    700 13px/1.3 Arial,
+    Helvetica,
+    sans-serif;
+  letter-spacing: 0;
+  color: #dfe3d8;
+}
+aside .aside-top .eyebrow::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--lime);
+}
+aside .aside-top {
+  flex-wrap: wrap;
+  row-gap: 4px;
+  margin-bottom: 10px;
+}
+aside h1 + .intro {
+  margin-top: 0;
+}
+body:not(.playing, .ended) .place {
+  display: none;
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  aside .aside-top {
+    margin-bottom: 2px;
+  }
+  aside .aside-top .eyebrow {
+    display: flex;
+    font-size: 12px;
+  }
+}
+
+/* ==== UX57 (Claude, 2026-12-15): interface and input pass. Placed last so
+   it wins over the earlier per-size rules it replaces. */
+
+/* UX57-1: the arena takes focus after a pause or a pointer press on a round
+   button (ui.js focusArena); it is not a Tab stop and draws no ring. */
+#view:focus {
+  outline: none;
+}
+
+/* UX57-6: one return path per screen. Live solo: a named Pause button (its
+   panel has Exit to lobby), no Leave beside it. A room never pauses: no
+   Pause, and Leave reads Leave room (ui.js labelLeave). */
+#pause .pause-txt {
+  display: none;
+}
+body.playing.can-pause[data-phase="play"]:not([data-shared="true"]) #pause {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: auto;
+  padding: 0 12px 0 10px;
+}
+body.playing[data-phase="play"] #pause .pause-txt {
+  display: inline;
+}
+body.playing[data-phase="play"][data-shared="false"] #exit-round {
+  display: none;
+}
+body[data-shared="true"].can-pause #pause {
+  display: none;
+}
+
+/* UX57-6: the pause panel. Resume, Retry round and Exit to lobby first,
+   then one short goal with the move/act cues; the full rules and camera
+   help fold into "How to play". */
+#pause-more {
+  display: block;
+  margin: 12px 0 0;
+  font-size: 13px;
+}
+#pause-more summary {
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  color: var(--lime);
+  font-weight: 700;
+}
+#pause-rules {
+  display: grid;
+  gap: 6px;
+  line-height: 1.35;
+}
+#pause-rules > * {
+  display: block;
+}
+#pause-rules .rule {
+  color: #ffd27a;
+}
+#pause-rules .touch {
+  display: none;
+}
+@media (pointer: coarse) {
+  #pause-rules > :is(.mouse, .pad) {
+    display: none;
+  }
+  #pause-rules .touch {
+    display: block;
+  }
+}
+@media (max-height: 480px) {
+  #pause-overlay > div {
+    width: min(600px, 100%);
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: 8px;
+    padding: 12px 16px;
+  }
+  #pause-overlay h2 {
+    grid-column: 1 / -1;
+    margin: 0;
+    font-size: 22px;
+  }
+  #pause-overlay button {
+    margin: 6px 0 0;
+    min-height: 40px;
+    padding: 6px 8px;
+    white-space: normal;
+    line-height: 1.15;
+  }
+  #pause-keys,
+  #pause-more {
+    grid-column: 1 / -1;
+  }
+  #pause-keys {
+    margin-top: 10px;
+    gap: 4px;
+  }
+  #pause-more {
+    margin-top: 6px;
+  }
+}
+
+/* UX57-4: the lobby. The role pick, its one-line goal, Play, then "How to
+   play" (the full goal, controls, camera and the map's swimming help) and
+   Play with friends, on every size. */
+#lobby label[for="role"] {
+  order: 1;
+}
+#lobby #role {
+  order: 2;
+}
+#lobby #brief {
+  order: 3;
+  margin: 6px 0 0;
+}
+#lobby #play {
+  order: 4;
+}
+#lobby #how {
+  order: 5;
+}
+#lobby #mp {
+  order: 6;
+}
+#lobby #brief[data-mode="solo"] {
+  padding: 6px 10px;
+}
+#brief .brief-line {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.35;
+  color: #f2f3e9;
+}
+#brief .brief-line b {
+  color: var(--lime);
+}
+#how {
+  display: block;
+  margin: 8px 0 0;
+}
+#how summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--lime);
+  font-weight: 700;
+}
+#how p {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.38;
+}
+#how .how-goal b {
+  color: #f2f3e9;
+}
+#how .how-rule {
+  color: #ffd27a;
+}
+#how .touch {
+  display: none;
+}
+@media (pointer: coarse) {
+  #how .mouse {
+    display: none;
+  }
+  #how .touch {
+    display: inline;
+  }
+}
+/* The swimming help lives in the disclosure now, on the smallest screens
+   too (an earlier rule hid it there); each map shows only its own. */
+#lobby #how :is(#map-swim, #map-swim-paris, #map-lake-dubai) {
+  display: block;
+  order: 0;
+  margin: 6px 0 0;
+}
+html:not([data-map="london"]) #lobby #how #map-swim,
+html:not([data-map="paris"]) #lobby #how #map-swim-paris,
+html:not([data-map="dubai"]) #lobby #how #map-lake-dubai {
+  display: none;
+}
+/* The Field guide stays reachable on short phones (it was hidden there). */
+aside > details {
+  display: block;
+}
+
+/* UX57-3: the preview's camera hint folds away when it would touch the
+   audio or corner buttons (ui.js fitViewHint); the help is in "How to
+   play". The audio buttons get full touch targets and an opaque plate. */
+body.hint-folded #view-hint {
+  display: none;
+}
+body:not(.playing, .ended) #audio-buttons button {
+  min-height: 44px;
+  padding: 8px 12px;
+  font-size: 12px;
+  color: #f2f3e9;
+  background: #121815f2;
+  border: 1px solid #f2f3e966;
+  text-shadow: none;
+}
+body:not(.playing, .ended) #audio-buttons button[aria-pressed="false"] {
+  color: #d3d8c9;
+  border-style: dashed;
+}
+
+/* UX57-5: the HUD. The goal reads "Building sections" where the card has
+   room and "Sections" where it does not (the long form stays for screen
+   readers); the countdown and the goal are bright and bold on a sturdier
+   plate; Rescuers down shows only while one is down, without a bar. */
+#hud.rich .lbl-short {
+  display: none;
+}
+@media (max-width: 560px), (max-height: 480px) and (orientation: landscape) {
+  #hud.rich .lbl-long {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  #hud.rich .lbl-short {
+    display: inline;
+  }
+}
+body.playing #hud.rich {
+  background: #111613ee;
+}
+#hud.rich .t em,
+#hud.rich [data-m="broken"] em {
+  color: #fff;
+  font-weight: 800;
+}
+#hud.rich [data-m="broken"] b {
+  color: var(--lime);
+}
+#hud.rich [data-m="vans"][data-state="idle"] {
+  visibility: hidden;
+}
+#hud.rich [data-m="vans"][data-state="down"] :is(b, em) {
+  color: #ffd27a;
+}
+
+/* ==== UX57 follow-up (Claude, Round 25): Codex Request 24's partial items. */
+
+/* UX57-3: on a narrow preview (portrait phones; a phone on its side, where
+   the preview is a ~318 px column) Music and Sound share one row across the
+   preview's foot, each taking half. Long labels ("Stummschalten",
+   "Երաժշտությունը միաց.") wrap to two lines inside their own 44 px button
+   instead of running past the preview's edge, in both on and off states. */
+@media (max-width: 420px), (max-height: 480px) and (orientation: landscape) {
+  body:not(.playing, .ended) #audio-buttons {
+    left: auto;
+    right: calc(var(--sa-r) + 10px);
+    bottom: calc(var(--sa-b) + 10px);
+    width: min(360px, calc(100% - var(--sa-l) - var(--sa-r) - 20px));
+    max-width: none;
+    gap: 6px;
+  }
+  body:not(.playing, .ended) #audio-buttons button {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 44px;
+    padding: 4px 8px;
+    font-size: 11px;
+    line-height: 1.15;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: center;
+  }
+}
+
+/* UX57-4: a visible disclosure marker on both "How to play" summaries: a
+   chevron that points right when closed and down when open, on a framed
+   row so it reads as a control and not as plain text. */
+:is(#how, #pause-more) > summary {
+  list-style: none;
+  gap: 10px;
+  padding: 0 12px;
+  border: 1px solid #d0fa6966;
+  border-radius: 4px;
+  background: #ffffff08;
+}
+:is(#how, #pause-more) > summary::-webkit-details-marker {
+  display: none;
+}
+:is(#how, #pause-more) > summary::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-left: 2px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.15s;
+}
+:is(#how, #pause-more)[open] > summary::before {
+  transform: translateY(-2px) rotate(45deg);
+}
+:is(#how, #pause-more) > summary:hover {
+  background: #d0fa6914;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(#how, #pause-more) > summary::before {
+    transition: none;
+  }
+}
+
+/* UX57-4: a phone on its side (568x320 with long German, French or
+   Armenian strings): the whole Play button on the first screen. The role
+   label is kept for screen readers only and the one-line goal drops the
+   role's name (the select right above shows it); Play also sticks to the
+   panel's foot as a fallback if a string still pushes it down. */
+@media (max-height: 480px) and (orientation: landscape) {
+  body:not(.playing, .ended) aside {
+    padding-block: 6px;
+  }
+  #lobby label[for="role"] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  #lobby #brief[data-mode="solo"] {
+    margin: 4px 0 0;
+    padding: 4px 8px;
+  }
+  #lobby #brief[data-mode="solo"] .brief-name {
+    display: none;
+  }
+  #lobby #brief .brief-line {
+    font-size: 12.5px;
+    line-height: 1.3;
+  }
+  #lobby #play {
+    position: sticky;
+    bottom: 4px;
+    z-index: 1;
+    box-shadow: 0 4px 0 2px #19201c;
+  }
+  #how summary {
+    min-height: 40px;
+  }
+}
+
+/* UX57-5: ui.js fitHud. If the card touches the corner toolbar it drops to
+   two columns; if it still does, it moves below the toolbar. */
+body.playing #hud.rich.hud-2col {
+  grid-template-columns: repeat(2, max-content);
+}
+body.playing #hud.rich.hud-2col[data-roll="true"] .roll {
+  grid-column: 1 / -1;
+}
+body.playing #hud.rich.hud-below {
+  top: var(--hud-top, calc(var(--sa-t) + 62px));
+}
+
+/* UX57-6: in shared play the compact Leave button keeps its room word on
+   every phone ("Leave room", "Raum verlassen"); narrow screens had dropped
+   the span. It wraps to two lines rather than widen the row. */
+body[data-shared="true"] #exit-round span {
+  display: inline;
+}
+body[data-shared="true"] #exit-round {
+  max-width: 150px;
+  padding-inline: 10px;
+  white-space: normal;
+  line-height: 1.1;
 }

@@ -1,0 +1,23 @@
+{
+  "families": [
+    {"ids": "hud.role.{role}.{part}", "role": ["dino", "vet", "fire", "santa"], "part": ["name", "goal", "short", "keys", "keysRoom", "touch"], "from": "ui.js ROLES"},
+    {"ids": "hud.play.{role}", "role": ["dino", "vet", "fire", "santa"], "from": "ui.js lobby Play button"},
+    {"ids": "hud.win.{role}", "role": ["dino", "vet", "fire", "santa"], "from": "ui.js end screen"},
+    {"ids": "hud.why.{reason}", "reason": ["destruction", "overturned", "surrounded", "calmed", "timeout", "abandoned"], "from": "ui.js REASONS"},
+    {"ids": "hud.loss.{reason}", "reason": ["destruction", "overturned", "surrounded", "calmed", "timeout"], "from": "ui.js LOSS"},
+    {"ids": "hud.loss.{reason}.tip", "reason": ["destruction", "overturned", "surrounded", "calmed", "timeout"], "from": "ui.js LOSS"},
+    {"ids": "hud.line.approach.{crew}", "crew": ["vet", "fire", "santa"], "from": "ui.js crew line"},
+    {"ids": "hud.line.noLine.{crew}", "crew": ["vet", "fire", "santa"], "from": "ui.js crew line"},
+    {"ids": "hud.meter.{label}", "label": ["rage", "sections", "vans", "stomp", "range", "dart", "water", "magic"], "from": "ui.js meter()"},
+    {"ids": "game.{key}", "key": ["winDino", "winVets", "allLeft", "reasonDestruction", "reasonOverturned", "reasonSurrounded", "reasonCalmed", "reasonTimeout", "reasonAbandoned"], "from": "game.js OUTCOME_KEYS"},
+    {"ids": "game.{key}", "key": ["blockTooFar", "blockBlocked", "blockOverturned", "blockRecharging", "blockRefilling", "blockReloading"], "from": "game.js BLOCK_KEYS"},
+    {"ids": "game.{key}", "key": ["rideMinibus", "rideTaxi", "rideScooter"], "from": "game.js RIDE_KEYS"},
+    {"ids": "game.action{act}", "act": ["Stomp", "Dart", "Spray", "Snowburst"], "from": "arena.js role hints"},
+    {"ids": "world.{role}_{part}", "role": ["dino", "vet", "fire", "santa"], "part": ["title", "goal", "keys", "touch"], "from": "arena.js role hints"}
+  ],
+  "sameAsEnglish": {
+    "fr": ["Sections", "SECTIONS", "SECTIONS {sections}/{need}", "Bot", "Westminster<span>.</span>", "02 &nbsp; WESTMINSTER", "Westminster"],
+    "de": ["London", "Pause (Esc)", "Bot", "Westminster<span>.</span>", "02 &nbsp; WESTMINSTER", "Westminster", "Dino City | Westminster, London", "WESTMINSTER · LONDON"],
+    "es": ["Bot", "Westminster<span>.</span>", "02 &nbsp; WESTMINSTER", "Westminster"]
+  }
+}

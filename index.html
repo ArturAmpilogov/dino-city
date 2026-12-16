@@ -2,79 +2,432 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <!-- Added to the Home Screen, the game opens without Safari's toolbar. -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="theme-color" content="#182019" />
     <title>Dino City | Republic Square</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/fullscreen.css" />
+    <!-- The loader paints with the first byte of HTML, before style.css or
+         any module, so a cold phone never shows a blank view with live-looking
+         buttons. -->
+    <style>
+      #loader{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:radial-gradient(circle at 50% 38%,#2b3527,#141a16 72%);color:#f2f3e9;font:16px Arial,Helvetica,sans-serif;transition:opacity .45s,visibility .45s}
+      #loader.done{opacity:0;visibility:hidden;pointer-events:none}
+      #loader .lb{width:min(86vw,360px);text-align:center}
+      #loader .mark{font:italic 950 clamp(30px,9vw,46px)/1 Arial,sans-serif;letter-spacing:-.06em}
+      #loader .mark i{color:#d0fa69;font-style:normal;margin-right:8px}
+      #loader .sub{font:700 11px/1.6 ui-monospace,monospace;letter-spacing:1.6px;color:#aeb5a4;margin:10px 0 22px}
+      #loader .bar{height:6px;border-radius:3px;background:#2e382f;overflow:hidden}
+      #loader .bar u{display:block;height:100%;width:8%;background:#d0fa69;border-radius:3px;transition:width .4s}
+      #loader .msg{min-height:3em;margin:14px 0 0;color:#c3c8bc;font-size:14px;line-height:1.45}
+      #loader button{display:none;margin-top:10px;min-height:44px;padding:10px 22px;border:0;border-radius:3px;background:#d0fa69;color:#1f2719;font:700 15px Arial;cursor:pointer}
+      #loader.failed button{display:inline-block}
+      #loader.failed .bar u{background:#e89a5c}
+      body.booting #play,body.booting #host{opacity:.5;pointer-events:none}
+      @media (prefers-reduced-motion:reduce){#loader{transition:none}}
+    </style>
   </head>
-  <body>
-    <header>
-      <strong><i>◈</i> DINO CITY</strong><span>ARENA CONTROL</span>
+  <body class="booting">
+    <div id="loader" role="status" aria-live="polite" aria-busy="true">
+      <div class="lb">
+        <div class="mark"><i>◈</i>DINO CITY</div>
+        <div class="sub" data-i18n="shell.loader_sub">REPUBLIC SQUARE · YEREVAN</div>
+        <div class="bar" aria-hidden="true"><u></u></div>
+        <p class="msg">Building the square…</p>
+        <button type="button" id="loader-retry" data-i18n="shell.loader_retry">Try again</button>
+      </div>
+    </div>
+    <!-- PLAYER-21 CORE: the loader's strings from locales/*/shell.json (vite.config.js). -->
+    <!--dc-loader-l10n-->
+    <script>
+      // header, main and footer start inert in the markup, so nothing behind
+      // the loader takes focus or a click while it loads or after a failure.
+      // Gate play until game.js says its first frame drew ('dc-ready'), with
+      // a progress hint, a slow notice, a failure state and a retry.
+      (function () {
+        var box = document.getElementById("loader"),
+          bar = box.querySelector("u"),
+          msg = box.querySelector(".msg"),
+          t0 = Date.now(),
+          state = "loading",
+          seen = 0,
+          movedAt = t0,
+          shown = ["loader_building"];
+        // PLAYER-21 CORE: the language as i18n.js picks it (?lang=, then the
+        // saved choice, then English), and the strings vite.config.js put in
+        // the page. Messages are kept as keys so shell.js can redraw them.
+        var EN = {
+            loader_building: "Building the square…",
+            loader_loading: "Loading stone, streets and the dinosaur…",
+            loader_slow: "Still loading the city… slow networks take a little longer.",
+            loader_ready: "Ready.",
+            loader_fail_load: "The game could not load.",
+            loader_fail_error: "The game hit an error while starting.",
+            loader_fail_slow: "Loading is taking too long.",
+            loader_check: "Check the connection and try again."
+          },
+          dict = {},
+          code = null;
+        try { dict = JSON.parse(document.getElementById("dc-loader-l10n").textContent); } catch (e) {}
+        try { code = new URLSearchParams(location.search).get("lang"); } catch (e) {}
+        try { if (!(code && dict[code])) code = localStorage.getItem("dc-lang"); } catch (e) {}
+        if (!(code && dict[code])) code = "en";
+        // LONDON29 / DC35: ?map=london or ?map=paris takes the "key@<map>"
+        // wording first (the list matches i18n.js MAPS).
+        var mapId = "yerevan";
+        try {
+          var m = new URLSearchParams(location.search).get("map");
+          if (m === "london" || m === "paris" || m === "dubai") mapId = m;
+        } catch (e) {}
+        document.documentElement.setAttribute("data-map", mapId);
+        var suffix = mapId === "yerevan" ? "" : "@" + mapId;
+        function pick(c, key) {
+          var v = dict[c] && dict[c][key];
+          return typeof v === "string" && v !== "" ? v : null;
+        }
+        function tr(key) {
+          var f = window.__dcT;
+          if (f) return f("shell." + key);
+          var v = (suffix && (pick(code, key + suffix) || pick("en", key + suffix))) || pick(code, key) || pick("en", key);
+          return v || EN[key];
+        }
+        function draw() {
+          var text = shown.map(tr).join(" ");
+          if (msg.textContent !== text) msg.textContent = text;
+        }
+        function set(key) { shown = [key]; draw(); }
+        if (dict[code]) {
+          document.documentElement.lang = code;
+          box.querySelector(".sub").textContent = tr("loader_sub") ?? box.querySelector(".sub").textContent;
+          document.getElementById("loader-retry").textContent = tr("loader_retry") ?? "Try again";
+          if (tr("title")) document.title = tr("title");
+        }
+        draw();
+        function fail(why) {
+          if (state !== "loading") return;
+          state = "failed";
+          box.classList.add("failed");
+          box.setAttribute("aria-busy", "false");
+          shown = [why, "loader_check"];
+          draw();
+          document.getElementById("loader-retry").focus();
+        }
+        function ready() {
+          if (state === "ready") return;
+          state = "ready";
+          bar.style.width = "100%";
+          box.setAttribute("aria-busy", "false");
+          set("loader_ready");
+          document.body.classList.remove("booting");
+          // The page behind the loader stays inert (no Tab, no click) until now.
+          ["header", "main", "footer"].forEach(function (t) {
+            var n = document.querySelector("body > " + t);
+            if (n) n.inert = false;
+          });
+          box.classList.remove("failed");
+          setTimeout(function () { box.classList.add("done"); }, 180);
+        }
+        document.getElementById("loader-retry").onclick = function () { location.reload(); };
+        window.addEventListener("dc-ready", ready);
+        window.__dcLoader = { ready: ready, fail: fail, redraw: draw, get state() { return state; } };
+        // A module that fails to load or throws before the first frame.
+        window.addEventListener("error", function (e) {
+          var t = e.target;
+          if (t && t.tagName === "SCRIPT") fail("loader_fail_load");
+          else if (state === "loading" && e.error) fail("loader_fail_error");
+        }, true);
+        // PLAYER-18 LOAD: the first frame waits for these (three's loaders,
+        // crossOrigin anonymous). They start downloading as soon as the game
+        // script has arrived, while it builds the city, instead of after it
+        // has run; not before, so they never share the line with the script.
+        (function () {
+          var list = ["/models/dino.bin", "/materials/stone.jpg", "/materials/asphalt.jpg",
+              "/materials/asphalt-nr.webp", "/materials/granite-albedo.webp", "/materials/granite-nr.webp",
+              "/materials/tuff-albedo.webp", "/materials/tuff-nr.webp", "/materials/dino-scales.webp",
+              "/materials/dino-scutes.webp", "/materials/dino-mottle.webp"],
+            started = false;
+          function warm() {
+            if (started) return;
+            started = true;
+            list.forEach(function (href) {
+              var l = document.createElement("link");
+              l.rel = "preload";
+              l.as = /\.bin$/.test(href) ? "fetch" : "image";
+              l.crossOrigin = "anonymous";
+              l.href = href;
+              document.head.appendChild(l);
+            });
+          }
+          try {
+            new PerformanceObserver(function (l) {
+              l.getEntries().forEach(function (e) {
+                if (e.initiatorType === "script") warm();
+              });
+            }).observe({ type: "resource", buffered: true });
+          } catch (e) { warm(); }
+        })();
+        var tick = setInterval(function () {
+          if (state !== "loading") return clearInterval(tick);
+          var s = (Date.now() - t0) / 1000;
+          try {
+            var n = performance.getEntriesByType("resource").length;
+            if (n !== seen) movedAt = Date.now();
+            seen = n;
+          } catch (e) {}
+          // Eases toward 90 %: resources seen push it, time keeps it moving.
+          bar.style.width = Math.min(90, 8 + seen * 1.6 + s * 4) + "%";
+          // PLAYER-18 LOAD: a slow line is fine while files keep arriving;
+          // fail when nothing has arrived for 40 s, or after 120 s in all.
+          if (s > 120 || Date.now() - movedAt > 40000) fail("loader_fail_slow");
+          else if (s > 10) set("loader_slow");
+          else if (s > 3) set("loader_loading");
+        }, 400);
+      })();
+    </script>
+    <header inert>
+      <strong><i>◈</i> <b>DINO CITY</b></strong>
+      <!-- DC31 LOCATION: the destination rail, the page's main navigation:
+           one button per country, its country over its city.
+           shell.js completes it from its PLACES list (icon, subtitle, more
+           cities) and wires it: aria-pressed marks the current map; picking
+           another reloads with ?map=. While a room is open (or an invite is
+           being joined) only the room's city shows, locked. -->
+      <nav id="destinations" aria-labelledby="locations-h">
+        <span id="locations-h" data-i18n="shell.location_label">LOCATION</span
+        ><button type="button" class="rail-step" data-step="-1" tabindex="-1" aria-hidden="true">‹</button
+        ><div id="locations" role="group" aria-labelledby="locations-h">
+          <button type="button" data-city="yerevan" aria-pressed="true" data-i18n-attr="aria-label:shell.city_yerevan_aria"
+            ><span class="city-txt"><small class="city-country" data-i18n="shell.city_yerevan_country">Armenia</small
+            ><b class="city-name" data-i18n="shell.city_yerevan">Yerevan</b></span></button
+          ><button type="button" data-city="london" aria-pressed="false" data-i18n-attr="aria-label:shell.city_london_aria"
+            ><span class="city-txt"><small class="city-country" data-i18n="shell.city_london_country">United Kingdom</small
+            ><b class="city-name" data-i18n="shell.city_london">London</b></span></button
+          ><button type="button" data-city="paris" aria-pressed="false" data-i18n-attr="aria-label:shell.city_paris_aria"
+            ><span class="city-txt"><small class="city-country" data-i18n="shell.city_paris_country">France</small
+            ><b class="city-name" data-i18n="shell.city_paris">Paris</b></span></button
+          ><button type="button" data-city="dubai" aria-pressed="false" data-i18n-attr="aria-label:shell.city_dubai_aria"
+            ><span class="city-txt"><small class="city-country" data-i18n="shell.city_dubai_country">UAE</small
+            ><b class="city-name" data-i18n="shell.city_dubai">Dubai</b></span></button>
+        </div
+        ><button type="button" class="rail-step" data-step="1" tabindex="-1" aria-hidden="true">›</button>
+      </nav>
+      <span class="tagline" data-i18n="shell.header_tagline">ARENA CONTROL</span>
     </header>
-    <main>
-      <section id="view" aria-label="Republic Square arena">
+    <main inert>
+      <section id="view" aria-label="Republic Square arena" data-i18n-attr="aria-label:shell.view_label">
         <div id="scene"></div>
-        <div class="tag"><b></b> <span id="mode">ARENA PREVIEW</span></div>
-        <button id="survey" aria-pressed="false">District view</button>
-        <button id="sound" aria-pressed="true">Mute sound</button>
-        <div class="place">YEREVAN <i>/</i> ARMENIA</div>
-        <button id="skip" hidden>Skip intro</button>
-        <button id="exit-round">Leave arena</button>
+        <div class="tag"><b></b> <span id="mode" data-i18n="shell.mode_preview">ARENA PREVIEW</span></div>
+        <div id="corner">
+          <button id="survey" aria-pressed="false" data-i18n="shell.survey">District view</button
+          ><button
+            id="reset-camera"
+            type="button"
+            aria-label="Reset camera"
+            title="Reset camera (R or double-click)"
+            data-i18n-attr="aria-label:shell.reset_camera;title:shell.reset_camera_title"
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="8" cy="8" r="2.4" fill="currentColor" />
+              <path
+                d="M8 1v3M8 12v3M1 8h3M12 8h3"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+              />
+            </svg></button
+          ><button id="exit-round" data-i18n-html="shell.leave_html">Leave<span> arena</span></button
+          ><button id="pause" aria-label="Pause" title="Pause (Esc)" data-i18n-attr="aria-label:shell.pause;title:shell.pause_title">
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M4 3h3v10H4zM9 3h3v10H9z" fill="currentColor" />
+            </svg><span class="pause-txt" aria-hidden="true" data-i18n="shell.pause">Pause</span></button
+          ><button id="fullscreen" aria-pressed="false" aria-label="Fullscreen" data-i18n-attr="aria-label:shell.fullscreen">
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path
+                d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+              />
+            </svg>
+          </button>
+        </div>
+        <div id="audio-buttons">
+          <button id="music" aria-pressed="true" title="Music (M)" data-i18n="shell.music_on" data-i18n-attr="title:shell.music_title">Music on</button
+          ><button id="sound" aria-pressed="true" data-i18n="shell.mute_sound">Mute sound</button>
+        </div>
+        <div class="place" data-i18n-html="shell.place_html">YEREVAN <i>/</i> ARMENIA</div>
+        <p id="view-hint">
+          <span class="mouse" data-i18n-html="shell.hint_mouse_html"
+            ><b>Mouse</b> drag rotates · right or Shift drag pans · wheel
+            zooms · R resets<br /><b>Trackpad</b> two-finger swipe sideways
+            rotates · pinch zooms</span
+          ><span class="touch" data-i18n="shell.hint_touch">Swipe to rotate · Pinch to zoom · Double-tap to reset</span>
+        </p>
+        <button id="skip" hidden data-i18n="shell.skip">Skip intro</button>
         <div id="hud" hidden></div>
+        <div id="toasts" aria-live="polite"></div>
+        <!-- PLAYER-20 START: the role's objective, for the round's first seconds (arena.js). -->
+        <div id="objective" role="status" hidden>
+          <b class="obj-title"></b><span class="obj-sub"></span><span class="obj-hint"></span>
+        </div>
+        <div id="keys" hidden></div>
+        <section id="end" aria-labelledby="end-winner" hidden>
+          <div class="end-top">
+            <div class="end-eyebrow" data-i18n="shell.round_over">ROUND OVER</div>
+            <h2 id="end-winner"></h2>
+            <p id="end-why"></p>
+            <p id="end-you"></p>
+            <p id="end-tip"></p>
+          </div>
+          <div class="end-bottom">
+            <dl id="end-stats"></dl>
+            <p id="end-wait" hidden data-i18n="shell.end_wait">Waiting for the host to start the next round…</p>
+            <div class="end-actions">
+              <button class="primary" id="end-replay" data-i18n="shell.play_again">Play again</button
+              ><button id="end-leave" data-i18n="shell.leave_arena">Leave arena</button>
+            </div>
+          </div>
+        </section>
+        <div id="pause-overlay" role="dialog" aria-modal="true" aria-label="Paused" data-i18n-attr="aria-label:shell.paused" hidden>
+          <div>
+            <h2 data-i18n="shell.paused">Paused</h2>
+            <button class="primary" id="resume" data-i18n="shell.resume">Resume</button
+            ><button id="retry" data-i18n="shell.retry_round">Retry round</button
+            ><button id="quit" data-i18n="shell.exit_lobby">Exit to lobby</button>
+            <!-- UX57-6: one short goal and the move/act cues first; the
+                 full rules and camera help fold into a disclosure. -->
+            <div id="pause-keys"></div>
+            <details id="pause-more">
+              <summary data-i18n="shell.how_to_play">How to play</summary>
+              <div id="pause-rules"></div>
+            </details>
+          </div>
+        </div>
         <div id="touch" hidden>
-          <div id="stick" aria-label="Movement thumbstick">
+          <div id="stick" aria-label="Movement thumbstick" data-i18n-attr="aria-label:shell.stick_label">
             <span id="thumb"></span>
           </div>
-          <button id="action">Stomp</button>
+          <button id="action" data-i18n="shell.stomp">Stomp</button>
         </div>
       </section>
       <aside>
-        <div class="eyebrow">BATTLEGROUND 01</div>
-        <h1>Republic <br />Square<span>.</span></h1>
-        <p class="intro">
-          Two crushed <span id="prop-name">minibuses</span>. One furious
-          dinosaur. The vets have 90 seconds.
+        <div class="aside-top">
+          <!-- DC31: the scene, a small caption beside the language. -->
+          <div class="eyebrow" data-i18n="shell.eyebrow">Republic Square</div>
+          <!-- PLAYER-21 CORE: language, filled and wired by shell.js. -->
+          <span class="lang-pick">
+            <label for="lang" data-i18n-attr="title:shell.language"
+              ><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.4" /><path d="M1.8 8h12.4M8 1.7c-3.4 3.6-3.4 9 0 12.6M8 1.7c3.4 3.6 3.4 9 0 12.6" fill="none" stroke="currentColor" stroke-width="1.2" /></svg
+              ><span class="vh" data-i18n="shell.language">Language</span></label
+            ><select id="lang"><option value="en" lang="en" selected>English</option></select>
+          </span>
+        </div>
+        <h1><b class="h1-fit" data-i18n-html="shell.heading_html">Republic <br />Square<span>.</span></b></h1>
+        <p class="intro" data-i18n="shell.intro">
+          One furious dinosaur that can ride the city's cars. The rescue team
+          has 90 seconds.
         </p>
         <hr />
         <div id="lobby">
-          <label for="prop">UNDERFOOT</label>
-          <select id="prop">
-            <option value="minibus">Yellow minibuses</option>
-            <option value="taxi">Taxis</option>
-            <option value="scooter">Electric scooters</option>
-          </select>
-          <label for="role">YOUR ROLE</label
-          ><select id="role">
-            <option value="dino">Dinosaur</option>
-            <option value="vet">Veterinarian</option></select
-          ><button class="primary" id="play">Play solo <span>↗</span></button
-          ><button id="host">Host multiplayer</button>
+          <!-- Retired choice: game.js still reads these until it drops them. -->
+          <select id="prop" hidden aria-hidden="true" tabindex="-1">
+            <option value="minibus">minibus</option></select
+          ><span id="prop-name" hidden></span>
+          <!-- LONDON29 map select: kept hidden as a compatibility path;
+               #locations above is the visible choice. -->
+          <label for="map" hidden data-i18n="shell.map_label">MAP</label
+          ><select id="map" hidden tabindex="-1">
+            <option value="yerevan" data-i18n="shell.map_yerevan">Republic Square, Yerevan</option>
+            <option value="london" data-i18n="shell.map_london">London at Christmas</option>
+            <option value="paris" data-i18n="shell.map_paris">Paris at Christmas</option>
+            <option value="dubai" data-i18n="shell.map_dubai">Downtown Dubai at sunset</option></select
+          ><p id="map-note" hidden data-i18n="shell.map_note">Changing the map reloads the arena.</p
+          ><label for="role" data-i18n="shell.solo_role">SOLO ROLE</label
+          ><select id="role" aria-describedby="brief">
+            <option value="dino" data-i18n="shell.role_dino">Dinosaur</option>
+            <option value="vet" data-i18n="shell.role_vet">Veterinarian</option>
+            <option value="fire" data-i18n="shell.role_fire">Fire engine</option>
+            <option value="santa" data-i18n="shell.role_santa">Santa's sleigh</option></select
+          ><div id="brief" aria-live="polite"></div
+          ><button class="primary" id="play" data-i18n-html="shell.play_html">Play solo <span>↗</span></button
+          ><!-- UX57-4: the role's full goal and controls (ui.js fills
+               #how-role) and the map's swimming help, folded under Play. -->
+          <details id="how">
+            <summary data-i18n="shell.how_to_play">How to play</summary>
+            <div id="how-role"></div>
+            <p id="map-swim" class="map-swim map-london" data-i18n="shell.london_swim">The dinosaur can swim in the Thames.</p>
+            <p id="map-swim-paris" class="map-swim map-paris" data-i18n="shell.paris_swim">The dinosaur can swim in the Seine.</p>
+            <p id="map-lake-dubai" class="map-swim map-dubai" data-i18n="shell.dubai_lake">Dubai: on the promenade facing Burj Lake, press Space or the action button to dive in and swim. Near the edge, press it again to jump out. Rescue vehicles stay dry and cross by the bridge between the mall and the souk.</p>
+          </details
+          ><div id="mp" role="group" aria-labelledby="mp-h">
+            <div id="mp-h" data-i18n="shell.mp_title">PLAY WITH FRIENDS</div>
+            <label for="humans" data-i18n="shell.humans_label">Humans in the room, you included</label
+            ><select id="humans">
+              <option value="2" selected>2</option>
+              <option value="3">3</option>
+              <option value="4">4</option></select
+            ><p id="mp-note" aria-live="polite"></p
+            ><button id="host" data-i18n="shell.host">Host a room</button>
+          </div>
         </div>
         <div id="room" hidden>
+          <p id="room-map" data-i18n="shell.room_map">Map: Republic Square, Yerevan</p>
+          <ol id="seats" hidden></ol>
           <p id="status" role="status"></p>
-          <button id="copy" hidden>Copy invite link</button
-          ><button class="primary" id="start" hidden>Start round ↗</button
-          ><button id="back">Leave arena</button>
+          <button id="copy" hidden data-i18n="shell.copy_invite">Copy invite link</button
+          ><button class="primary" id="start" hidden data-i18n="shell.start_round">Start round ↗</button
+          ><button class="primary" id="retry-join" hidden data-i18n="game.retryJoin">Try joining again</button
+          ><button id="back" data-i18n="shell.leave_arena">Leave arena</button>
         </div>
         <details>
-          <summary>Field guide</summary>
-          <p>
-            Move with WASD or the arrow keys. Press Space to stomp or fire a
-            dart. Touch controls appear on mobile. Vets aim toward the dinosaur.
+          <summary data-i18n="shell.field_guide">Field guide</summary>
+          <p data-i18n-html="shell.guide_move_html">
+            <b>Move:</b> click the ground to walk or drive there, or use WASD,
+            the arrow keys or the on-screen stick. <b>Act:</b> Space or the
+            round button stomps, fires a dart, sprays water or calls a
+            snowburst. Esc pauses a
+            solo round; F toggles fullscreen; M toggles the music.
           </p>
-          <p>
-            Destroy ten buildings or overturn every van. Vets win by calming the
-            dinosaur or lasting 90 seconds. Three crews surrounding the dinosaur
-            can hold it in range for five seconds to win.
+          <p data-i18n-html="shell.guide_camera_html">
+            <b>Camera:</b> left drag rotates, right or Shift drag pans, the
+            scroll wheel or a trackpad pinch zooms, and a sideways trackpad
+            swipe rotates. Press R, double-click or the
+            <span aria-hidden="true">⌖</span> button to reset it. On a phone,
+            swipe the view to rotate, pinch to zoom and double-tap to reset.
           </p>
+          <p data-i18n="shell.guide_ride">
+            The dinosaur starts on foot beside a minibus, a taxi and a scooter.
+            Walk onto one to ride it like skates: faster, with momentum. Press
+            Space or Dismount to hop off.
+          </p>
+          <p data-i18n="shell.guide_rules">
+            Knock 30 sections off buildings to win: each stomp beside a building takes one section, and the third
+            levels it. The rescue team (the vet van, the fire engine and
+            Santa's sleigh) wins by calming the dinosaur or lasting 90
+            seconds. The vet van fires calming darts. The fire engine's water
+            briefly freezes the dinosaur and helps calm it. Santa's sleigh
+            calls snowflake fireworks that calm and briefly slow it. Three
+            rescuers surrounding the dinosaur can hold it in range for five
+            seconds to win. In a hosted room every human, the host included,
+            gets a random role and bots drive the rest. Kiosks and trees break
+            but are not sections, and a stomp only knocks a rescue vehicle
+            down for 6 seconds.
+          </p>
+          <p class="map-london" data-i18n-html="shell.guide_river_html"><b>London:</b> the Thames runs through the arena under Westminster Bridge.</p>
+          <p class="map-paris" data-i18n-html="shell.guide_seine_html"><b>Paris:</b> the Seine runs through the arena under the Pont d'Iéna.</p>
+          <p class="map-dubai" data-i18n-html="shell.guide_lake_html"><b>Dubai:</b> Burj Lake fills the middle of the arena. On the promenade facing the water, Space dives the dinosaur over the rail and it swims; near the edge, Space jumps it back out. The crews keep to dry land: round the promenade or across the bridge between the mall and the souk.</p>
         </details>
       </aside>
     </main>
-    <footer>
-      <span>DC &nbsp;/&nbsp; FIELD OPERATIONS</span
-      ><span>01 &nbsp; REPUBLIC SQUARE</span
-      ><span
+    <footer inert>
+      <span data-i18n-html="shell.footer_ops_html">DC &nbsp;/&nbsp; FIELD OPERATIONS</span
+      ><span data-i18n-html="shell.footer_square_html">01 &nbsp; REPUBLIC SQUARE</span
+      ><span data-i18n-html="shell.footer_osm_html"
         >Map data ©
         <a href="https://www.openstreetmap.org/copyright" rel="noopener"
           >OpenStreetMap</a
@@ -82,6 +435,8 @@
         contributors</span
       >
     </footer>
+    <!-- PLAYER-21 CORE: localizes this page and the language picker first. -->
+    <script type="module" src="/shell.js"></script>
     <script type="module" src="/game.js"></script>
   </body>
 </html>

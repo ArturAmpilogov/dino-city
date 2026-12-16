@@ -1,0 +1,175 @@
+/* UX30 HUD: the river minimap (ui.js builds #lmap on London and Paris).
+   Top right, under the round's buttons, clear of the meters (top left), the
+   joystick and sound buttons (bottom left) and the action (bottom right). */
+#lmap {
+  position: fixed;
+  z-index: 6;
+  top: calc(env(safe-area-inset-top, 0px) + 64px);
+  right: calc(env(safe-area-inset-right, 0px) + 12px);
+  width: 108px;
+  display: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  font:
+    600 10.5px/1.25 system-ui,
+    sans-serif;
+  color: #fff;
+  pointer-events: none;
+}
+body.full:not(.paused):not(.ended)[data-phase="play"] #lmap {
+  display: flex;
+}
+/* DC40: live play only (ui.js also sets hidden and inert outside it). */
+#lmap[hidden] {
+  display: none !important;
+}
+#lmap .lmap-toggle {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 3px 9px 3px 7px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 15px;
+  background: rgba(16, 20, 18, 0.78);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+#lmap .lmap-toggle svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: #c8f03c;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+#lmap .lmap-toggle:focus-visible {
+  outline: 2px solid #c8f03c;
+  outline-offset: 2px;
+}
+#lmap-body {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  width: 108px;
+}
+#lmap.closed #lmap-body {
+  display: none;
+}
+#lmap canvas {
+  pointer-events: auto;
+  display: block;
+  width: 108px;
+  height: 108px;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.25),
+    0 2px 8px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+#lmap p {
+  margin: 0;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(16, 20, 18, 0.72);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+#lmap .lmap-where {
+  color: #c8f03c;
+}
+#lmap[data-place="river"] .lmap-where {
+  color: #9fd3ff;
+}
+#lmap .lmap-key {
+  font-weight: 500;
+  font-size: 9.5px;
+}
+#lmap .sw {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin: 0 2px 0 0;
+  border-radius: 2px;
+  vertical-align: -0.5px;
+}
+#lmap .sw.smash {
+  background: #f0a637;
+}
+#lmap .sw.stay {
+  margin-left: 4px;
+  background: #7c848a;
+}
+/* Short landscape phones: higher up, smaller, no key line. */
+@media (max-height: 450px) {
+  #lmap {
+    top: calc(env(safe-area-inset-top, 0px) + 52px);
+    width: 92px;
+  }
+  #lmap-body,
+  #lmap canvas {
+    width: 92px;
+  }
+  #lmap canvas {
+    height: 92px;
+  }
+}
+@media (max-height: 340px) {
+  #lmap .lmap-key {
+    display: none;
+  }
+}
+/* The bank line: in full, or just the bank on short screens. */
+#lmap .lmap-where .short {
+  display: none;
+}
+@media (max-height: 340px) {
+  #lmap {
+    top: calc(env(safe-area-inset-top, 0px) + 50px);
+    width: 80px;
+  }
+  #lmap-body,
+  #lmap canvas {
+    width: 80px;
+  }
+  #lmap canvas {
+    height: 80px;
+  }
+  #lmap .lmap-where .long {
+    display: none;
+  }
+  #lmap .lmap-where .short {
+    display: inline;
+  }
+}
+/* Narrow portrait: the opening tip ("Destroy buildings!") crosses the map's
+   spot, so the map folds to its button until the tip has gone. */
+@media (orientation: portrait) and (max-width: 520px) {
+  #lmap.tip #lmap-body {
+    display: none;
+  }
+}
+#lmap .lmap-key span {
+  white-space: nowrap;
+}
+/* Narrow portrait: below the feedback toasts (about y 100..160), clear of
+   the sound buttons and joystick at the bottom, where the height allows. */
+@media (orientation: portrait) and (max-width: 520px) and (min-height: 600px) {
+  #lmap {
+    top: calc(env(safe-area-inset-top, 0px) + 165px);
+  }
+}
+/* DC31: the stomp meter when a stomp now would land on a building. */
+#hud.rich [data-m="stomp"][data-state="reach"] u {
+  background: #c8f03c;
+  box-shadow: 0 0 6px rgba(200, 240, 60, 0.8);
+}
+#hud.rich [data-m="stomp"][data-state="reach"] em {
+  color: #c8f03c;
+  font-weight: 800;
+}

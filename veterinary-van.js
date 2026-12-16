@@ -2,11 +2,79 @@ import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
-export function makeVeterinaryVan() {
-  const van = new T.Group(),
-    batches = new Map();
-  const finish = (color, roughness, metalness = 0) =>
-    new T.MeshStandardMaterial({ color, roughness, metalness });
+// The rescue van, about 4.7 m. One draw per van: every part is merged into a
+// single geometry whose vertices carry their colour and finish (roughness,
+// metalness). Past FAR metres a coarser build replaces it (no spokes, rims,
+// seams or grille slats; half the tyre segments). The play camera sits about
+// 100 m from the dinosaur, so FAR keeps vans near the action in full detail
+// (a van there is about 40 CSS pixels long on a phone, the same rule as the
+// parked cars) and only distant ones go coarse. Both builds start with a
+// plain prism of the body; the shadow pass draws only that prism and the
+// colour pass skips it.
+const FAR = 130;
+
+// Draws the shadow prism in the shadow pass and the rest in the colour pass.
+// A subclass, so clones (the arena clones the van) keep the behaviour.
+// Both builds live in one geometry, [prism | near | far], and each draw picks
+// its range just before it is issued. Nothing toggles `visible`, because the
+// ambient-occlusion pass hides opaque meshes that way for its transparency
+// renders (THREE.LOD would show them again).
+const _camera = new T.Vector3(),
+  _van = new T.Vector3();
+class VanMesh extends T.Mesh {
+  far = false;
+  onBeforeRender(renderer, scene, camera, geometry) {
+    const d =
+      camera.getWorldPosition(_camera).distanceTo(this.getWorldPosition(_van)) /
+      (camera.zoom ?? 1);
+    this.far = d > (this.far ? FAR * 0.9 : FAR);
+    const r = geometry.userData;
+    if (this.far) geometry.setDrawRange(r.far, r.farCount);
+    else geometry.setDrawRange(r.shadow, r.near - r.shadow);
+  }
+  onBeforeShadow(renderer, object, camera, shadowCamera, geometry) {
+    geometry.setDrawRange(0, geometry.userData.shadow);
+  }
+}
+
+function vanMaterial() {
+  const material = new T.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 1,
+    metalness: 1,
+  });
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        "#include <common>\nattribute vec2 finish;\nvarying vec2 vFinish;",
+      )
+      .replace(
+        "#include <color_vertex>",
+        "#include <color_vertex>\n  vFinish = finish;",
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec2 vFinish;")
+      .replace(
+        "#include <roughnessmap_fragment>",
+        "float roughnessFactor = vFinish.x;",
+      )
+      .replace(
+        "#include <metalnessmap_fragment>",
+        "float metalnessFactor = vFinish.y;",
+      );
+  };
+  material.customProgramCacheKey = () => "veterinary-van-1";
+  return material;
+}
+
+function buildVan(far) {
+  const parts = [];
+  const finish = (color, roughness, metalness = 0) => ({
+    color: new T.Color(color),
+    roughness,
+    metalness,
+  });
   const paint = finish(0xe4e2cf, 0.32, 0.23),
     trim = finish(0x262a29, 0.78),
     rubber = finish(0x282a27, 0.94),
@@ -15,6 +83,10 @@ export function makeVeterinaryVan() {
     teal = finish(0x096d67, 0.38, 0.2),
     lens = finish(0xf7deb1, 0.17, 0.2),
     red = finish(0xad3330, 0.23),
+    // PLAYER-19 lamps: a dark housing, a bright LED strip, an amber indicator.
+    housing = finish(0x1d2224, 0.2, 0.35),
+    led = finish(0xf4f8fa, 0.15, 0.1),
+    amber = finish(0xe39532, 0.22),
     blue = finish(0x357daa, 0.2);
   function place(
     material,
@@ -30,16 +102,29 @@ export function makeVeterinaryVan() {
     geometry.rotateY(ry);
     geometry.rotateZ(rz);
     geometry.translate(x, y, z);
-    if (!batches.has(material)) batches.set(material, []);
-    batches
-      .get(material)
-      .push(geometry.index ? geometry.toNonIndexed() : geometry);
+    const g = geometry.index ? geometry.toNonIndexed() : geometry;
+    if (g !== geometry) geometry.dispose();
+    g.deleteAttribute("uv");
+    const n = g.attributes.position.count,
+      colors = new Float32Array(n * 3),
+      finishes = new Float32Array(n * 2);
+    for (let i = 0; i < n; i++) {
+      material.color.toArray(colors, i * 3);
+      finishes[i * 2] = material.roughness;
+      finishes[i * 2 + 1] = material.metalness;
+    }
+    g.setAttribute("color", new T.BufferAttribute(colors, 3));
+    g.setAttribute("finish", new T.BufferAttribute(finishes, 2));
+    parts.push(g);
   }
   function panel(mat, x, y, z, w, h, d, r = 0.04, rx = 0, ry = 0, rz = 0) {
+    const thin = Math.min(w, h, d);
+    // Seams and slats vanish at a distance.
+    if (far && thin < 0.05) return;
     place(
       mat,
       // Small trim reads the same as a plain box on a phone.
-      Math.min(w, h, d) < 0.12
+      far || thin < 0.12
         ? new T.BoxGeometry(w, h, d)
         : new RoundedBoxGeometry(w, h, d, 1, Math.min(r, w / 2, h / 2, d / 2)),
       x,
@@ -57,11 +142,34 @@ export function makeVeterinaryVan() {
       bevelEnabled: true,
       bevelThickness: bevel,
       bevelSize: bevel,
-      bevelSegments: 2,
-      curveSegments: 6,
+      bevelSegments: far ? 1 : 2,
+      curveSegments: far ? 3 : 6,
     });
     place(mat, shell, width / 2, 0, 0, 0, -Math.PI / 2);
   }
+  // Shadow prism: the body's outline without arches or bevels, a few
+  // centimetres inside the skin so it never shades a lit panel.
+  const prism = new T.Shape();
+  prism.moveTo(-2.24, 0.35);
+  prism.lineTo(2.22, 0.35);
+  prism.lineTo(2.25, 1.14);
+  prism.lineTo(1.8, 1.37);
+  prism.lineTo(1.13, 2.1);
+  prism.lineTo(0.78, 2.28);
+  prism.lineTo(-2.0, 2.28);
+  prism.lineTo(-2.22, 2.05);
+  prism.closePath();
+  place(
+    trim,
+    new T.ExtrudeGeometry(prism, { depth: 1.86, bevelEnabled: false }),
+    0.93,
+    0,
+    0,
+    0,
+    -Math.PI / 2,
+  );
+  const shadow = parts[0].attributes.position.count;
+
   const s = new T.Shape();
   s.moveTo(-2.3, 0.55);
   s.lineTo(-1.96, 0.55);
@@ -86,14 +194,17 @@ export function makeVeterinaryVan() {
   windowShape.closePath();
   body(glass, windowShape, 2.05, 0.008);
   panel(glass, 0, 1.83, 1.585, 1.9, 1.02, 0.065, 0.03, -0.734);
-  for (const side of [-1, 1]) {
-    panel(teal, side * 1.022, 1.64, -0.91, 0.032, 0.92, 2.59, 0.016);
-    panel(trim, side * 1.038, 1.32, 0.51, 0.044, 0.066, 0.2);
-    panel(trim, side * 1.04, 1.38, -1.98, 0.045, 0.084, 0.19);
-    panel(trim, side * 1.072, 1.48, 1.48, 0.21, 0.061, 0.086);
-    panel(paint, side * 1.19, 1.56, 1.48, 0.17, 0.21, 0.24, 0.07);
-    for (const z of [-1.39, 1.41]) {
-      const section = [
+  const section = far
+    ? [
+        [0.24, -0.12],
+        [0.45, -0.13],
+        [0.5, -0.046],
+        [0.5, 0.046],
+        [0.45, 0.13],
+        [0.24, 0.12],
+        [0.24, -0.12],
+      ]
+    : [
         [0.24, -0.12],
         [0.36, -0.14],
         [0.45, -0.13],
@@ -106,11 +217,19 @@ export function makeVeterinaryVan() {
         [0.24, 0.12],
         [0.24, -0.12],
       ];
+  const round = far ? 8 : 16;
+  for (const side of [-1, 1]) {
+    panel(teal, side * 1.022, 1.64, -0.91, 0.032, 0.92, 2.59, 0.016);
+    panel(trim, side * 1.038, 1.32, 0.51, 0.044, 0.066, 0.2);
+    panel(trim, side * 1.04, 1.38, -1.98, 0.045, 0.084, 0.19);
+    panel(trim, side * 1.072, 1.48, 1.48, 0.21, 0.061, 0.086);
+    panel(paint, side * 1.19, 1.56, 1.48, 0.17, 0.21, 0.24, 0.07);
+    for (const z of [-1.39, 1.41]) {
       place(
         rubber,
         new T.LatheGeometry(
           section.map(([r, a]) => new T.Vector2(r, a)),
-          16,
+          round,
         ),
         side * 0.97,
         0.51,
@@ -122,7 +241,7 @@ export function makeVeterinaryVan() {
       const wheelX = side * 1.102;
       place(
         trim,
-        new T.CylinderGeometry(0.3, 0.3, 0.032, 16),
+        new T.CylinderGeometry(0.3, 0.3, 0.032, round),
         wheelX,
         0.51,
         z,
@@ -130,6 +249,7 @@ export function makeVeterinaryVan() {
         0,
         Math.PI / 2,
       );
+      if (far) continue;
       place(
         alloy,
         new T.TorusGeometry(0.273, 0.023, 5, 16),
@@ -165,11 +285,18 @@ export function makeVeterinaryVan() {
       );
     }
     panel(trim, side * 0.73, 1.16, 2.365, 0.48, 0.203, 0.08, 0.035);
-    panel(lens, side * 0.73, 1.16, 2.406, 0.44, 0.151, 0.044, 0.02);
+    // Headlamp: a dark housing with a round projector lens, an LED strip
+    // along its top and an amber indicator at the outer end.
+    panel(housing, side * 0.73, 1.16, 2.404, 0.44, 0.151, 0.044, 0.02);
+    place(lens, new T.CylinderGeometry(0.052, 0.052, 0.02, far ? 8 : 16), side * 0.68, 1.15, 2.425, Math.PI / 2);
+    panel(led, side * 0.76, 1.21, 2.428, 0.26, 0.02, 0.012, 0.005);
+    panel(amber, side * 0.915, 1.16, 2.41, 0.05, 0.12, 0.034, 0.01);
     panel(trim, side * 0.47, 1.54, 1.918, 0.62, 0.023, 0.033, 0.009, 0, 0, 0.045);
     panel(trim, side * 1.023, 1.04, 0.38, 0.014, 0.78, 0.016, 0.004);
     panel(trim, side * 1.023, 0.66, 0.61, 0.014, 0.016, 0.46, 0.004);
     panel(red, side * 0.91, 1.35, -2.319, 0.126, 0.57, 0.09);
+    panel(amber, side * 0.91, 1.17, -2.37, 0.1, 0.1, 0.012, 0.004);
+    panel(led, side * 0.91, 1.07, -2.37, 0.1, 0.07, 0.012, 0.004);
     panel(glass, side * 0.474, 1.85, -2.316, 0.8, 0.57, 0.054);
     panel(trim, side * 0.54, 1.5, -2.335, 0.19, 0.043, 0.038);
     for (let j = 0; j < 4; j++)
@@ -193,34 +320,38 @@ export function makeVeterinaryVan() {
   panel(paint, 0, 0.84, 2.406, 0.45, 0.115, 0.04, 0.014);
   panel(trim, 0, 1.1, 2.402, 0.88, 0.23, 0.043);
   for (let i = 0; i < 3; i++)
-    panel(alloy, 0, 1.03 + i * 0.063, 2.430, 0.74, 0.015, 0.021, 0.005);
+    panel(alloy, 0, 1.03 + i * 0.063, 2.43, 0.74, 0.015, 0.021, 0.005);
   panel(trim, 0, 2.433, 0.62, 1.43, 0.081, 0.27);
   panel(blue, 0, 2.514, 0.62, 1.39, 0.12, 0.26);
   for (const x of [-0.35, 0, 0.35])
     panel(lens, x, 2.515, 0.62, 0.085, 0.122, 0.264);
-  // Two draws per van: painted parts, and the glossy glass, alloy and lenses.
-  const surfaces = [
-    { parts: [], material: finish(0xffffff, 0.46, 0.14), cast: true },
-    { parts: [], material: finish(0xffffff, 0.17, 0.55), cast: false },
-  ];
-  for (const [mat, geometries] of batches) {
-    const glossy = mat === glass || mat === alloy || mat === lens;
-    for (const g of geometries) {
-      const colors = new Float32Array(g.attributes.position.count * 3);
-      for (let i = 0; i < colors.length; i += 3) mat.color.toArray(colors, i);
-      g.setAttribute("color", new T.BufferAttribute(colors, 3));
-      surfaces[Number(glossy)].parts.push(g);
-    }
-    mat.dispose();
-  }
-  for (const { parts, material, cast } of surfaces) {
-    material.vertexColors = true;
-    const mesh = new T.Mesh(mergeGeometries(parts), material);
-    mesh.castShadow = cast;
-    mesh.receiveShadow = true;
-    van.add(mesh);
-    parts.forEach((g) => g.dispose());
-  }
+  const geometry = mergeGeometries(parts);
+  parts.forEach((g) => g.dispose());
+  geometry.userData.shadow = shadow;
+  geometry.setDrawRange(shadow, Infinity);
+  return geometry;
+}
+
+export function makeVeterinaryVan() {
+  const van = new T.Group();
+  const material = vanMaterial();
+  const near = buildVan(false),
+    far = buildVan(true),
+    geometry = mergeGeometries([near, far]),
+    shadow = near.userData.shadow;
+  geometry.userData = {
+    shadow,
+    near: near.attributes.position.count,
+    // The far build's own prism is skipped.
+    far: near.attributes.position.count + shadow,
+    farCount: far.attributes.position.count - shadow,
+  };
+  near.dispose();
+  far.dispose();
+  const mesh = new VanMesh(geometry, material);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  van.add(mesh);
   const canvas = document.createElement("canvas");
   canvas.width = 512;
   canvas.height = 160;
