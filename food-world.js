@@ -19,6 +19,10 @@
 // shrinks into the mouth (the floating hero food just goes). Reset puts it
 // back in his hand.
 //
+// Request 25: Yerevan's kebab is about 11 m long and held out to the cook's
+// side, raised high. It keeps that tall side-on angle through the lift (exact
+// counter-rotation), and flies on a higher arc, shrinking about its middle.
+//
 // Both sibling modules load through an eager glob, so a tree without them
 // still boots (the cart simply does not appear).
 import * as T from "three";
@@ -146,7 +150,16 @@ export function createFoodWorld({ scene, city, groundAt, mouthAt, reduced = null
     flyer = dish ?? food,
     dishPos = dish?.position.clone(),
     dishQuat = dish?.quaternion.clone(),
-    dishScale = dish?.scale.clone();
+    dishScale = dish?.scale.clone(),
+    // Request 25: how much of the arm's lift the dish counter-rotates (1
+    // keeps Yerevan's HUGE kebab at its tall side-on angle), the dish-local
+    // middle it flies and shrinks about (else the fist), and its flight arc.
+    // Set (Yerevan): an exact quaternion counter-rotation of the whole arm,
+    // since a pitch alone leaves the splayed arm tipping the kebab forward.
+    upright = cook?.upright ?? null,
+    armRestQ = cook?.arm.quaternion.clone(),
+    centre = dish ? (cook?.centre ?? null) : null,
+    arc = cook?.arc ?? ARC;
   root.name = "food-cart";
   const ground = Number.isFinite(groundAt?.(spot.x, spot.z)) ? groundAt(spot.x, spot.z) : 0;
   root.position.set(spot.x, ground, spot.z);
@@ -209,6 +222,8 @@ export function createFoodWorld({ scene, city, groundAt, mouthAt, reduced = null
     burstAt = new T.Vector3(),
     tmpQ = new T.Quaternion(),
     tmpS = new T.Vector3(),
+    tmpC = new T.Vector3(),
+    holdQ = new T.Quaternion(),
     seen = new T.Vector3(),
     sparkAt = new T.Vector3();
   let idle = 0,
@@ -243,6 +258,7 @@ export function createFoodWorld({ scene, city, groundAt, mouthAt, reduced = null
   function startFlight() {
     flyer.updateWorldMatrix(true, false);
     flyer.matrixWorld.decompose(from, tmpQ, fromScale);
+    if (flyer === dish && centre) dish.localToWorld(from.copy(centre));
     scene.attach(flyer);
     flying = true;
     sparks.visible = false;
@@ -282,7 +298,10 @@ export function createFoodWorld({ scene, city, groundAt, mouthAt, reduced = null
     cook.arm.rotation.x = idlePitch + (raised - idlePitch) * Math.max(lift, out);
     cook.arm.rotation.z = still ? 0 : 0.06 * Math.sin(idle * 1.2) * (1 - lift);
     // Keep the dish nearer upright as the arm swings up.
-    if (holding) dish.rotation.x = -(cook.arm.rotation.x - cook.rest) * 0.6;
+    if (holding && upright != null) {
+      holdQ.copy(cook.arm.quaternion).invert().multiply(armRestQ).multiply(dishQuat);
+      dish.quaternion.copy(dishQuat).slerp(holdQ, upright);
+    } else if (holding) dish.rotation.x = -(cook.arm.rotation.x - cook.rest) * 0.6;
   }
 
   // foodUntil, clock: simulation seconds. dino: the dinosaur object (for the
@@ -318,7 +337,8 @@ export function createFoodWorld({ scene, city, groundAt, mouthAt, reduced = null
         food.scale.copy(restScale).multiplyScalar(1 - swap);
         food.visible = swap < 0.98;
         if (swap > 0) {
-          dish.getWorldPosition(tmpS);
+          if (centre) dish.localToWorld(tmpS.copy(centre));
+          else dish.getWorldPosition(tmpS);
           foodParent.worldToLocal(tmpS);
           sparkAt.lerp(tmpS, swap);
         }
@@ -347,10 +367,13 @@ export function createFoodWorld({ scene, city, groundAt, mouthAt, reduced = null
         // The HUGE dish arcs up over the dinosaur's head, staying big most
         // of the way, then shrinks into the jaws (no spin: it reads as the
         // same dish leaving the hand).
-        flyer.position.y += Math.sin(p * Math.PI) * ARC;
+        flyer.position.y += Math.sin(p * Math.PI) * arc;
         tmpS.copy(fromScale).multiplyScalar(Math.max(0.02, 1 - e ** 2.5));
       }
       flyer.scale.copy(tmpS);
+      // Request 25: `from` and the mouth are the dish's middle, so offset the
+      // origin (the fist end) back from it at the current scale.
+      if (flyer === dish && centre) flyer.position.sub(tmpC.copy(centre).multiply(tmpS).applyQuaternion(flyer.quaternion));
       if (p >= 1) {
         flying = false;
         gone = true;
