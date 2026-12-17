@@ -1364,15 +1364,17 @@ function waterMaterial(mobile, NL, NR) {
             float ay = archY(h.x);
             if (h.y > ay) {
               // iron face, green glow along the arch rib, tracery above deck
-              float rib = smoothstep(0.32, 0.0, h.y - ay);
+              float rib = smoothstep(0.9, 0.0, h.y - ay);
               vec3 face = h.y > 0.1 ? vec3(0.012, 0.03, 0.02) : vec3(0.018, 0.045, 0.03);
               o = vec4(face, h.y > 0.3 ? 0.55 : 1.0);
-              glowOut += vec3(0.02, 0.5, 0.2) * rib;
+              // R26: a dim sage reflection of the rib light, broken along
+              // its length, not a hard neon line
+              glowOut += vec3(0.025, 0.075, 0.05) * rib * rib * (0.4 + 0.6 * vnoise(vec2(h.x * 0.6, uTime * 0.4)));
               if (ay > 100.0) o.rgb = vec3(0.045, 0.045, 0.042); // granite pier
             } else {
               // through the arch: dark, softly lit soffit
               o = vec4(vec3(0.006, 0.012, 0.01), 0.9);
-              glowOut += vec3(0.0, 0.08, 0.035) * smoothstep(-1.0, 0.0, h.y - ay);
+              glowOut += vec3(0.01, 0.04, 0.025) * smoothstep(-1.0, 0.0, h.y - ay);
             }
           }
         }
@@ -1383,10 +1385,12 @@ function waterMaterial(mobile, NL, NR) {
           float d = length(h.yz - uEye.xy);
           // DC34 EYE: the pink-lit truss as a broad magenta band (the rim
           // with its LED nodes), the hub and spindle as a pink glow.
-          float ring = exp(-pow((d - ER) / 1.4, 2.0));
+          float ring = exp(-pow((d - ER) / 2.2, 2.0)); // R26: wider, so ripples smear it, not crack it
           float nodes = 0.6 + 0.4 * step(0.5, fract(atan(h.y - uEye.x, h.z - uEye.y) * 10.19));
-          float bank = overBank(P, R, EAST) * uEye.z;
-          glowOut += bank * (vec3(1.5, 0.12, 0.62) * ring * nodes + vec3(0.42, 0.08, 0.24) * exp(-pow((d - ER + 2.0) / 0.9, 2.0)));
+          // R26: steep rays reach the wheel only through ripple extremes,
+          // which drew pink cracks from the high camera: fade those out
+          float bank = overBank(P, R, EAST) * uEye.z * smoothstep(0.82, 0.5, R.y);
+          glowOut += bank * (vec3(1.1, 0.09, 0.46) * ring * nodes + vec3(0.42, 0.08, 0.24) * exp(-pow((d - ER + 2.0) / 0.9, 2.0)));
           glowOut += bank * vec3(0.9, 0.18, 0.5) * exp(-d * d * 0.08);
         }
         // County Hall river front (x = 177, z -84..28, ~20 m high)
@@ -1410,8 +1414,10 @@ function waterMaterial(mobile, NL, NR) {
             float bay = smoothstep(0.0, 0.12, abs(fract(h.z / 1.8) - 0.5));
             o = vec4(vec3(0.15, 0.105, 0.05) * (0.6 + 0.4 * bay), 0.6);
             vec2 f = abs(fract(vec2(h.z / 1.8, h.y / 4.0)) - 0.5);
-            float win = smoothstep(0.24, 0.12, f.x) * smoothstep(0.26, 0.14, f.y) * step(0.5, hash2(floor(vec2(h.z / 1.8, h.y / 4.0))));
-            glowOut += win * vec3(0.6, 0.4, 0.16);
+            // R26: softer window edges and less gold, so the lit front
+            // breaks into warm streaks rather than a mosaic of flecks
+            float win = smoothstep(0.34, 0.06, f.x) * smoothstep(0.36, 0.1, f.y) * step(0.5, hash2(floor(vec2(h.z / 1.8, h.y / 4.0))));
+            glowOut += win * vec3(0.36, 0.24, 0.1) * smoothstep(0.82, 0.5, R.y);
           }
         }
         return o;
@@ -1424,23 +1430,32 @@ function waterMaterial(mobile, NL, NR) {
         float fine = clamp(1.0 - dist / 160.0, 0.15, 1.0);
         // ebb current runs north (-z); small wind chop across it
         vec2 flow = vec2(0.0, uTime * 0.35);
-        vec2 g = vec2(0.0);
-        g += wave(p, normalize(vec2(0.25, -1.0)), 0.55, 0.05, 1.3);
-        g += wave(p, normalize(vec2(-0.6, -0.8)), 0.9, 0.035, 1.7);
-        g += wave(p, normalize(vec2(0.9, -0.3)), 1.45, 0.022, 2.3) * fine;
+        // R26 wind patches: calm slicks and rough cat's-paws, drawn out
+        // along the reach so the sky comes back in long broken bands.
+        vec2 mp = vec2(p.x * 0.045, p.y * 0.014 + uTime * 0.012);
+        float macro = 0.65 * vnoise(mp) + 0.35 * vnoise(mp * 3.1 + vec2(4.7, uTime * 0.03));
+        float rough = smoothstep(0.3, 0.72, macro);
+        float amp = mix(0.4, 1.3, rough);
+        // long tidal swell and the main wind waves (kept at every distance)
+        vec2 gBig = wave(p, normalize(vec2(0.08, -1.0)), 0.21, 0.09, 0.8);
+        gBig += wave(p, normalize(vec2(0.25, -1.0)), 0.55, 0.05, 1.3) * mix(0.7, 1.15, rough);
+        gBig += wave(p, normalize(vec2(-0.6, -0.8)), 0.9, 0.035, 1.7) * amp;
+        vec2 g = gBig;
+        float fa = fine * amp;
+        g += wave(p, normalize(vec2(0.9, -0.3)), 1.45, 0.022, 2.3) * fa;
         #if OCT > 2
-        g += wave(p, normalize(vec2(-0.2, 1.0)), 2.3, 0.012, 3.1) * fine;
-        g += wave(p, normalize(vec2(0.7, 0.7)), 3.4, 0.008, 3.9) * fine;
+        g += wave(p, normalize(vec2(-0.2, 1.0)), 2.3, 0.012, 3.1) * fa;
+        g += wave(p, normalize(vec2(0.7, 0.7)), 3.4, 0.008, 3.9) * fa;
         #endif
         // rain-roughened noise chop drifting with the current
         vec2 q = p * 0.9 + flow;
         float e = 0.15;
         float n0 = vnoise(q), nx = vnoise(q + vec2(e, 0.0)), nz = vnoise(q + vec2(0.0, e));
-        g += vec2(nx - n0, nz - n0) / e * 0.05 * fine;
+        g += vec2(nx - n0, nz - n0) / e * 0.05 * fa;
         #if OCT > 2
         vec2 q2 = p * 3.1 + flow * 1.7;
         float m0 = vnoise(q2), mx = vnoise(q2 + vec2(e, 0.0)), mz = vnoise(q2 + vec2(0.0, e));
-        g += vec2(mx - m0, mz - m0) / e * 0.022 * fine;
+        g += vec2(mx - m0, mz - m0) / e * 0.022 * fa;
         #endif
 
         // ripples from swimming, wading and splashes
@@ -1476,6 +1491,17 @@ function waterMaterial(mobile, NL, NR) {
         float shore = min(vW.x - (WEST + WATERLINE), (EAST - WATERLINE) - vW.x);
         float lap = 0.5 + 0.5 * sin(uTime * 1.3 + p.y * 0.35);
         foam += smoothstep(0.7, 0.0, shore + lap * 0.25) * (0.35 + 0.45 * vnoise(p * 2.2 + flow * 1.5));
+        // R26 WATER: backwash off the quay walls. Waves that hit a wall come
+        // back as a standing pattern running along it, strongest within a
+        // few metres, and a broken line of drifting scum marks the eddy
+        // where the current slackens beside the wall.
+        float wallK = (1.0 - smoothstep(0.5, 7.5, shore)) * fine;
+        float wallS = vW.x - WEST < EAST - vW.x ? 1.0 : -1.0;
+        g.x += wallS * cos(shore * 2.1 - 0.4) * sin(uTime * 1.9 + p.y * 0.12) * 0.07 * wallK;
+        g.y += sin(p.y * 0.9 - uTime * 2.4 + shore * 1.3) * 0.03 * wallK;
+        float eddyAt = 2.6 + 1.2 * vnoise(vec2(p.y * 0.04, 3.0 + wallS));
+        float eddy = exp(-pow((shore - eddyAt) / 0.45, 2.0)) * fine;
+        foam += eddy * smoothstep(0.5, 0.85, vnoise(vec2(shore * 1.6, p.y * 0.3 + uTime * 0.16))) * 0.4;
         for (int i = 0; i < NP; i++) {
           vec2 l = p - uPier[i];
           float sd = sdBox(l, vec2(1.1, BHALF + 2.4)) - 0.6;
@@ -1489,33 +1515,61 @@ function waterMaterial(mobile, NL, NR) {
         vec3 N = normalize(vec3(-g.x, 1.0, -g.y));
         vec3 V = normalize(cameraPosition - vW);
         float cosv = max(dot(N, V), 0.0);
-        float fres = 0.02 + 0.98 * pow(1.0 - cosv, 5.0);
+        // R26: a stronger Fresnel curve than Schlick's fifth power, so the
+        // grazing water turns to sky sooner from the chase camera.
+        float fres = 0.02 + 0.98 * pow(1.0 - cosv, 4.0);
         vec3 R = reflect(-V, N);
-        vec3 sky = mix(uSkyLo, uSkyHi, smoothstep(0.0, 0.55, R.y));
+        // overcast sky with soft cloud banks, projected so its reflection
+        // stretches toward the viewer and breaks up on the waves
+        vec2 cp = R.xz / max(R.y, 0.06);
+        float cloud = vnoise(cp * 0.9 + vec2(uTime * 0.015, 0.0)) * 0.7 + vnoise(cp * 2.3) * 0.3;
+        vec3 sky = mix(uSkyLo * 1.12, uSkyHi, smoothstep(0.0, 0.5, R.y)) * (0.78 + 0.44 * cloud);
         // under the bridge the sky is hidden by the deck
         float under = 1.0 - smoothstep(BHALF - 1.0, BHALF + 2.0, abs(vW.z - BZ));
         sky *= 1.0 - 0.75 * under;
-        // body colour: murky olive water lit by the dusk sky, never black
-        vec3 body = uDeep * (0.8 + 0.6 * clamp(uSkyLo / max(0.001, uSkyLo.g + 0.15), 0.0, 1.5));
-        vec3 col = mix(body, sky, fres);
+        // body colour: deep cool water mid-channel, olive silt over the
+        // shallow stairs and along the walls, lit by the dusk sky, never black
+        float bankD = min(vW.x - WEST, EAST - vW.x);
+        float silt = vnoise(vec2(p.x * 0.09, p.y * 0.018 + uTime * 0.02));
+        float shallow = 1.0 - smoothstep(3.0, 18.0, bankD + (silt - 0.5) * 7.0);
+        vec3 deepC = vec3(0.02, 0.05, 0.046);
+        vec3 body = mix(deepC, uDeep * 1.3, shallow) * (0.86 + 0.28 * silt);
+        body *= 0.8 + 0.6 * clamp(uSkyLo / max(0.001, uSkyLo.g + 0.15), 0.0, 1.5);
+        // rough patches scatter more of the grey sky than the glassy slicks
+        body = mix(body, uSkyLo, 0.02 + 0.05 * rough * (1.0 - under));
+        // turbid shallows show more of their own colour than the deep channel
+        vec3 col = mix(body, sky, fres * (1.0 - 0.35 * shallow));
         vec3 glowR;
-        vec3 Rm = reflect(-V, normalize(vec3(-g.x * 0.55, 1.0, -g.y * 0.55)));
+        // softer stretching: tilts along the view smear reflections into
+        // long streaks, so damp them more than tilts across it
+        vec2 vh = normalize(V.xz + vec2(1e-4));
+        float gAl = dot(g, vh);
+        vec2 gm = (g - vh * gAl) * 0.6 + vh * gAl * 0.32;
+        vec3 Rm = reflect(-V, normalize(vec3(-gm.x, 1.0, -gm.y)));
         vec4 mir = mirror(vW, Rm, glowR);
-        float mk = 0.3 + 0.6 * fres;
-        col = mix(col, mir.rgb, mir.a * mk);
+        float mk = (0.3 + 0.6 * fres) * (1.12 - 0.3 * rough);
+        col = mix(col, mir.rgb, clamp(mir.a * mk, 0.0, 1.0));
         col += glowR * (0.45 + 0.55 * fres);
-        // point-light glints stretched into columns by the waves
+        // silver grazing sheen on the calm slicks, broken by the cloud banks
+        float graze = pow(1.0 - cosv, 6.0) * (1.0 - 0.6 * rough) * (1.0 - under);
+        col += uSkyLo * vec3(0.92, 0.97, 1.06) * graze * (0.45 + 0.75 * cloud) * (1.0 - mir.a * 0.6);
+        // point-light glints: lit by the long waves (most of the fine chop
+        // left out) and with a capped exponent, so lamps lay soft broken
+        // columns instead of dotted flecks
+        vec2 gg = gBig + (g - gBig) * 0.3;
+        vec3 Rg = reflect(-V, normalize(vec3(-gg.x, 1.0, -gg.y)));
         vec3 spec = vec3(0.0);
         for (int i = 0; i < NL; i++) {
           vec4 L = uL[i];
           vec3 toL = L.xyz - vW;
           float dl = length(toL);
           vec3 ld = toL / dl;
-          float s = pow(max(dot(R, ld), 1e-4), max(L.w, 1.0));
+          float s = pow(max(dot(Rg, ld), 1e-4), clamp(L.w, 1.0, 520.0));
           spec += uLC[i] * s * (1.0 / (1.0 + dl * dl * 0.0012));
         }
-        // clamp so lamp glints stay glints, not a gold sheet
-        col += min(spec, vec3(0.55)) * (1.0 - under * 0.5);
+        // compress so lamp glints stay glints, not a gold sheet
+        spec = spec / (1.0 + spec) * (0.75 + 0.35 * rough);
+        col += spec * (1.0 - under * 0.5);
         col = mix(col, uFoamCol * (0.35 + 0.65 * uSkyLo / max(0.001, uSkyLo.g + 0.1)), foam * 0.85);
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>

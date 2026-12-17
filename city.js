@@ -4952,7 +4952,9 @@ export function buildCity(scene, { asphalt, anisotropy }) {
       slabs,
       new T.MeshStandardMaterial({ map: granite.albedo, roughness: 0.9, vertexColors: true, side: T.DoubleSide }),
     );
-    floor.material.color.setRGB(0.42, 0.44, 0.47);
+    // R26 WATER: a step lighter, so the drained floor reads as damp granite
+    // round the dark melt film, not an empty black bottom.
+    floor.material.color.setRGB(0.5, 0.52, 0.55);
     // The coping hides much of the sky from the floor.
     floor.material.envMapIntensity = 0.5;
     // Its own winter model (shading.js "basin"): damp matte stone, old snow
@@ -4968,6 +4970,102 @@ export function buildCity(scene, { asphalt, anisotropy }) {
   floor.receiveShadow = true;
   floor.name = "city-floor";
   scene.add(floor);
+  // R26 WATER, Yerevan in winter: the jets stay off and the basins stay
+  // walkable, but melt from the coping's snow runs to the cast-iron drains
+  // and stands round them as a thin film that mirrors the sky, with a second
+  // narrow film along one inner wall foot. The drains, rime along the foot,
+  // coping joints and the capped bronze jet nozzles ride in the building
+  // batch with the coping (see below); the film is one small transparent
+  // mesh. Its outline is clamped inside the floor, clear of the coping.
+  const YEREVAN_WINTER = !FOUNTAINS_RUN && !LONDON && !PARIS && !DUBAI;
+  const clear = (b, x, z, margin) => contains(b, x, z) && closest(b, x, z).distance > margin;
+  const drains = [];
+  if (YEREVAN_WINTER) {
+    const position = [], uv = [], color = [], index = [];
+    const blob = (b, cx, cz, ux, uz, ra, rb, seed) => {
+      const base = position.length / 3,
+        SIDES = 18,
+        Y = FLOOR + 0.012;
+      const push = (x, z, alpha) => {
+        position.push(x, Y, z);
+        uv.push(x / 4, -z / 4);
+        color.push(1, 1, 1, alpha);
+      };
+      push(cx, cz, 0.92);
+      for (let k = 0; k < SIDES; k++) {
+        const a = (k / SIDES) * Math.PI * 2,
+          wobble = 1 + 0.22 * Math.sin(3 * a + seed) + 0.12 * Math.sin(5 * a + 2.3 * seed);
+        const s = Math.cos(a) * ra * wobble,
+          w = Math.sin(a) * rb * wobble;
+        let dx = s * ux - w * uz,
+          dz = s * uz + w * ux,
+          f = 1;
+        while (f > 0.15 && !clear(b, cx + dx * f, cz + dz * f, COPE + 0.12)) f *= 0.85;
+        push(cx + dx * f * 0.62, cz + dz * f * 0.62, 0.86);
+        push(cx + dx * f, cz + dz * f, 0);
+      }
+      for (let k = 0; k < SIDES; k++) {
+        const m0 = base + 1 + k * 2,
+          m1 = base + 1 + ((k + 1) % SIDES) * 2;
+        index.push(base, m1, m0, m0, m1, m1 + 1, m0, m1 + 1, m0 + 1);
+      }
+    };
+    basins.forEach((b, n) => {
+      const ring = [];
+      for (let i = 0; i < b.n; i++) ring.push(new T.Vector2(b.p[i * 2], b.p[i * 2 + 1]));
+      const axis = mainAxis(ring),
+        along = axis.s1 - axis.s0,
+        across = axis.w1 - axis.w0,
+        mid = (axis.w0 + axis.w1) / 2;
+      const at = (s, w) => [s * axis.ux - w * axis.uz, s * axis.uz + w * axis.ux];
+      for (const f of along > 40 ? [0.14, 0.38, 0.62, 0.86] : along > 14 ? [0.24, 0.76] : [0.5]) {
+        const [x, z] = at(axis.s0 + f * along, mid);
+        if (!clear(b, x, z, COPE + 0.7)) continue;
+        drains.push([x, z, axis.ux, axis.uz]);
+        const r = Math.min(3.4, across / 2 - COPE - 0.2);
+        if (r > 0.6) blob(b, x, z, axis.ux, axis.uz, r * 1.25, r, n * 1.7 + f * 5);
+      }
+      // A narrow film along the foot of one long wall, out of the sun.
+      const [x, z] = at(axis.s0 + 0.5 * along, axis.w0 + COPE + 0.75);
+      if (along > 6 && clear(b, x, z, COPE + 0.3))
+        blob(b, x, z, axis.ux, axis.uz, Math.min(3.4, along * 0.18), 0.6, n * 2.9);
+    });
+    if (index.length) {
+      const sheet = new T.BufferGeometry();
+      sheet.setAttribute("position", new T.Float32BufferAttribute(position, 3));
+      sheet.setAttribute("normal", new T.Float32BufferAttribute(position.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+      sheet.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+      sheet.setAttribute("color", new T.Float32BufferAttribute(color, 4));
+      sheet.setIndex(index);
+      // Dark, nearly mirror smooth: the sky and the coping read in it. The
+      // basin's ripple map, barely tilted and drifting, keeps it from looking
+      // like glass.
+      // At night the env sky alone is too dark to read on the damp floor, so
+      // a faint cool emissive stands in for the glow of the lit square that
+      // the film mirrors.
+      const film = new T.MeshStandardMaterial({
+        color: 0x4d5a66,
+        emissive: 0x1a2430,
+        roughness: 0.06,
+        metalness: 0.2,
+        normalMap: ripples,
+        normalScale: new T.Vector2(0.05, 0.05),
+        vertexColors: true,
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+        side: T.DoubleSide,
+      });
+      film.envMapIntensity = 2.2;
+      const melt = new T.Mesh(sheet, film);
+      melt.receiveShadow = true;
+      melt.renderOrder = 1;
+      melt.name = "city-meltwater";
+      scene.add(melt);
+    }
+  }
   // The coping, in the wall material: outer face on the outline, a lit
   // chamfer, the flat top (shadeCity puts ledge snow on it), a second
   // chamfer and the inner face down to the floor, lit at the lip and dark
@@ -5001,6 +5099,91 @@ export function buildCity(scene, { asphalt, anisotropy }) {
       kerb.tone(0xa8aeb8, 0.48);
       kerb.quad(P(r3, j, MID), P(r3, i, MID), P(r3, i, FLOOR - 0.02), P(r3, j, FLOOR - 0.02), [-nx, 0, -nz]);
     }
+  }
+  // R26 WATER, Yerevan in winter: detail for the drained basins, in the
+  // coping's batch (no extra draw).
+  if (YEREVAN_WINTER) {
+    const hash = (k) => ((Math.imul(k + 1, 2654435761) >>> 0) % 1000) / 1000;
+    const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    let h = 0;
+    for (const ring of rings) {
+      const r0 = ring.at(0),
+        r1 = ring.at(BEVEL),
+        r2 = ring.at(COPE - BEVEL),
+        r3 = ring.at(COPE),
+        n = r0.length;
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n,
+          [nx, nz] = ring.normals[i];
+        // A dark drip groove under the outer chamfer.
+        kerb.tone(0x6a7079, 0.72);
+        const o = (r, k, y) => [r[k][0] + nx * 0.004, y, r[k][1] + nz * 0.004];
+        kerb.quad(o(r0, j, TOP - BEVEL - 0.075), o(r0, i, TOP - BEVEL - 0.075), o(r0, i, TOP - BEVEL - 0.045), o(r0, j, TOP - BEVEL - 0.045), [nx, 0, nz]);
+        const length = Math.hypot(r3[j][0] - r3[i][0], r3[j][1] - r3[i][1]);
+        // Joints between the coping blocks, about every 1.6 m.
+        kerb.tone(0x7a8089, 0.85);
+        const blocks = Math.max(1, Math.round(length / 1.6));
+        for (let k = 1; k < blocks; k++) {
+          const t0 = (k - 0.012 * blocks) / blocks,
+            t1 = (k + 0.012 * blocks) / blocks;
+          const a = lerp(r1[i], r1[j], t0), b = lerp(r1[i], r1[j], t1),
+            c = lerp(r2[i], r2[j], t1), d = lerp(r2[i], r2[j], t0);
+          kerb.quad([a[0], TOP + 0.003, a[1]], [b[0], TOP + 0.003, b[1]], [c[0], TOP + 0.003, c[1]], [d[0], TOP + 0.003, d[1]], UP);
+        }
+        // Rime beaded along the inner foot, broken where the sun reaches.
+        kerb.tone(0xe6edf5, 1.45);
+        const beads = Math.max(1, Math.round(length / 0.9));
+        for (let k = 0; k < beads; k++) {
+          if (hash(h++) < 0.3) continue;
+          const width = 0.05 + 0.17 * hash(h++);
+          const a = lerp(r3[i], r3[j], k / beads), b = lerp(r3[i], r3[j], (k + 0.92) / beads);
+          kerb.quad(
+            [a[0], FLOOR + 0.006, a[1]], [b[0], FLOOR + 0.006, b[1]],
+            [b[0] - nx * width, FLOOR + 0.006, b[1] - nz * width], [a[0] - nx * width, FLOOR + 0.006, a[1] - nz * width],
+            UP,
+          );
+        }
+      }
+    }
+    // An up-facing rectangle, half sizes a along (ux, uz) and b across.
+    const plate = (x, z, ux, uz, a, b, y) =>
+      kerb.quad(
+        [x - ux * a + uz * b, y, z - uz * a - ux * b], [x + ux * a + uz * b, y, z + uz * a - ux * b],
+        [x + ux * a - uz * b, y, z + uz * a + ux * b], [x - ux * a - uz * b, y, z - uz * a + ux * b],
+        UP,
+      );
+    // Cast-iron drain grilles: a frame, the dark sump, six bars.
+    for (const [x, z, ux, uz] of drains) {
+      kerb.tone(0x3a3f45, 0.9);
+      plate(x, z, ux, uz, 0.42, 0.42, FLOOR + 0.008);
+      kerb.tone(0x0b0d10, 0.5);
+      plate(x, z, ux, uz, 0.32, 0.32, FLOOR + 0.01);
+      kerb.tone(0x5d636b, 1);
+      for (let k = 0; k < 6; k++) {
+        const s = -0.26 + k * 0.104;
+        plate(x + ux * s, z + uz * s, ux, uz, 0.022, 0.32, FLOOR + 0.02);
+      }
+    }
+    // The summer jets' bronze nozzles in the largest basin, capped for the
+    // winter, on the same 3.4 m grid the show uses.
+    const main = basins.reduce((a, b) => (b.area > a.area ? b : a));
+    let nozzles = 0;
+    for (let x = main.minX + 1.5; x < main.maxX && nozzles < 96; x += 3.4)
+      for (let z = main.minZ + 1.5; z < main.maxZ && nozzles < 96; z += 3.4) {
+        if (!clear(main, x, z, COPE + 0.6)) continue;
+        nozzles++;
+        const R = 0.09, Y1 = FLOOR + 0.07;
+        kerb.tone(0x5b4a33, 0.9);
+        for (const [sx, sz] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+          const ax = x + sx * R - sz * R, az = z + sz * R + sx * R,
+            bx = x + sx * R + sz * R, bz = z + sz * R - sx * R;
+          kerb.quad([ax, FLOOR, az], [bx, FLOOR, bz], [bx, Y1, bz], [ax, Y1, az], [sx, 0, sz]);
+        }
+        kerb.tone(0x9a8058, 1.15);
+        plate(x, z, 1, 0, R, R, Y1);
+        kerb.tone(0x16120d, 0.6);
+        plate(x, z, 1, 0, 0.032, 0.032, Y1 + 0.002);
+      }
   }
   const atlas = facadeAtlas(anisotropy);
   const walls = new T.MeshStandardMaterial({
@@ -5750,7 +5933,11 @@ export function buildCity(scene, { asphalt, anisotropy }) {
             blocks.setMatrixAt(b.block, identity);
             blocks.setVisibleAt(b.block, !b.destroyed);
           }
-      if (!FOUNTAINS_RUN) return;
+      if (!FOUNTAINS_RUN) {
+        // R26 WATER: the melt film drifts slowly in the wind.
+        if (YEREVAN_WINTER) ripples.offset.set(time * 0.004, time * 0.006);
+        return;
+      }
       ripples.offset.set(time * 0.012, time * 0.018);
       pulse(time);
     },

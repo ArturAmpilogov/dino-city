@@ -289,11 +289,16 @@ const RED = 0xb81d17,
   CHROME = 0xb9bcbf,
   // Tinted glass: dark, smooth (it takes the sky's reflection), with the
   // saloon's lights behind it; passengers stand out dark against them.
-  GLASS = 0x10171c,
-  INSIDE = [0.075, 0.065, 0.048],
+  // R26: darker glass and a dimmer saloon, so the glazing reads as dark
+  // tinted glass with figures, not tan panels, from the chase camera
+  GLASS = 0x0a0f13,
+  INSIDE = [0.045, 0.038, 0.027],
   SEATS = [0.05, 0.042, 0.03],
   WARM = [0.11, 0.075, 0.035],
   GLINT = 0x46525a,
+  SHEEN = 0x26303a,
+  SHEEN_GLOW = [0.07, 0.078, 0.09],
+  BEZEL = 0x2c2e31,
   HEAD = [3.4, 3.2, 2.8],
   DRL = [2.2, 2.2, 2.1],
   TAIL = [3.2, 0.12, 0.08],
@@ -329,7 +334,14 @@ function glazing(parts, f, u0, u1, v0, v1, o) {
       b = u0 + (k + 1) * step - 0.05;
     parts.push(rect(f, a, vm, b, v1, GLASS, inside, 0.2, L2));
     parts.push(rect(f, a, v0, b, vm, GLASS, inside.map((x) => x * 0.38), 0.2, L2));
-    if (glint) parts.push(rect(f, a, v1 - 0.1, b, v1 - 0.04, GLINT, undefined, 0.05, L4));
+    if (glint) {
+      parts.push(rect(f, a, v1 - 0.1, b, v1 - 0.04, GLINT, undefined, 0.05, L4));
+      // R26: a faint diagonal sky reflection across the upper pane, so the
+      // dark glazing reads as glass from the chase camera
+      const d = Math.min(0.32, (b - a) * 0.3),
+        s0 = a + (b - a) * 0.16;
+      parts.push(quad(f, [[s0, vm + 0.04], [s0 + d, vm + 0.04], [s0 + d * 1.9, v1 - 0.12], [s0 + d * 0.9, v1 - 0.12]], SHEEN, SHEEN_GLOW, 0.05, L2 + 0.005));
+    }
     // Passengers: one or two heads per pane, sized to the window.
     if (lod && rnd() < fill) {
       const s = Math.min(1, (v1 - v0) / 0.95),
@@ -399,22 +411,29 @@ function busGeometry(mobile) {
     parts = [];
   parts.push(
     shell(
+      // R26: rounded lower corners front and rear, and a fuller dome
       [
-        [-L, 0.34],
-        [L, 0.34],
+        [-L + 0.1, 0.34],
+        [L - 0.1, 0.34],
+        [L - 0.02, 0.44],
+        [L, 0.58],
         [L, 3.9],
-        [L - 0.1, 4.16],
+        [L - 0.04, 4.06],
+        [L - 0.13, 4.2],
         [L - 0.36, 4.32],
         [L - 0.7, 4.36],
         [-L + 0.6, 4.36],
-        [-L + 0.22, 4.28],
+        [-L + 0.22, 4.29],
+        [-L + 0.06, 4.16],
         [-L, 4.02],
+        [-L, 0.58],
+        [-L + 0.02, 0.44],
       ],
       hw * 2,
       RED,
-      0.38,
+      0.34,
       0.08,
-      mobile ? 1 : 2,
+      mobile ? 1 : 3,
     ),
   );
   const lowV = [1.3, 2.26],
@@ -428,6 +447,13 @@ function busGeometry(mobile) {
     parts.push(rect(f, u0 - 0.05, 0.4, u1 + 0.05, 2.36, BLACK, undefined, 0.35, L1));
     parts.push(rect(f, u0, 0.46, (u0 + u1) / 2 - 0.02, 2.3, GLASS, INSIDE.map((x) => x * 0.5), 0.2, L2));
     parts.push(rect(f, (u0 + u1) / 2 + 0.02, 0.46, u1, 2.3, GLASS, INSIDE.map((x) => x * 0.5), 0.2, L2));
+    // R26: the leaves' rubber meeting edge, a mid rail, and the red
+    // door-head seam with its amber door-open lamp
+    const um = (u0 + u1) / 2;
+    parts.push(rect(f, um - 0.025, 0.46, um + 0.025, 2.3, 0x1a1a1a, undefined, 0.6, L3));
+    for (const v of [1.12, 1.16]) parts.push(rect(f, u0 + 0.04, v, u1 - 0.04, v + 0.025, BEZEL, undefined, 0.3, L3));
+    parts.push(rect(f, u0 - 0.08, 2.42, u1 + 0.08, 2.45, RED_DARK, undefined, 0.5, L2));
+    parts.push(rect(f, um - 0.08, 2.38, um + 0.08, 2.41, 0xffa030, AMBER.map((x) => x * 0.15), 0.2, L3));
   };
   door(N, -L + 0.25, -3.75);
   parts.push(quad(N, [[-3.25, 1.3], [-2.05, 1.3], [-3.25, 3.86], [-4.45, 3.86]], GLASS, INSIDE, 0.2, L2));
@@ -458,7 +484,7 @@ function busGeometry(mobile) {
   // Both sides: skirt, wheel arches, the between-decks seam and the panel
   // joints, a route number by the front door (nearside) and on the offside.
   for (const f of [N, O]) {
-    parts.push(rect(f, -L, 0.34, L, 0.54, BLACK, undefined, 0.7, L1));
+    parts.push(rect(f, -L + 0.1, 0.34, L - 0.1, 0.54, BLACK, undefined, 0.7, L1));
     for (const az of BUS.axles) {
       const c = f === N ? -az : az,
         arch = [];
@@ -484,15 +510,28 @@ function busGeometry(mobile) {
   parts.push(rect(Fr, -hw + 0.12, 0.98, hw - 0.12, 2.28, GLASS, [0.04, 0.04, 0.04], 0.05, L2));
   person(parts, Fr, -0.62, 1.3, 0.95, rnd);
   parts.push(rect(Fr, -hw + 0.12, 2.18, hw - 0.12, 2.26, GLINT, undefined, 0.05, L4));
+  // R26: a broad diagonal sky reflection across the windscreen (clear of
+  // the driver) and the two parked wipers
+  parts.push(quad(Fr, [[0.05, 1.02], [0.42, 1.02], [0.98, 2.14], [0.61, 2.14]], SHEEN, SHEEN_GLOW, 0.05, L2 + 0.005));
+  strip(parts, Fr, [[-0.95, 1.04], [-0.1, 1.1]], 0.025, 0x0c0c0c, undefined, 0.5, L3);
+  strip(parts, Fr, [[0.1, 1.04], [0.95, 1.1]], 0.025, 0x0c0c0c, undefined, 0.5, L3);
+  // The destination box in a dark grey frame, so it reads as a panel
+  parts.push(rect(Fr, -1.05, 2.36, 1.05, 2.78, BEZEL, undefined, 0.3, L1));
   parts.push(rect(Fr, -1.0, 2.4, 1.0, 2.74, BLACK, undefined, 0.4, L2));
   const wd = routeDigits(parts, Fr, -0.94, 2.45, 0.24);
   lettering(parts, Fr, -0.94 + wd + 0.12, 0.94, 2.5, 0.13, rnd);
   glazing(parts, Fr, -hw + 0.12, hw - 0.12, 2.84, 3.84, { w: 2.4, fill: 1, rnd, lod: 1 });
   parts.push(rect(Fr, -hw, 0.34, hw, 0.58, BLACK, undefined, 0.6, L1));
   for (const sd of [1, -1]) {
+    parts.push(rect(Fr, sd * (hw - 0.68), 0.6, sd * (hw - 0.08), 0.88, BEZEL, undefined, 0.2, L1 + 0.004));
     parts.push(rect(Fr, sd * (hw - 0.66), 0.62, sd * (hw - 0.1), 0.86, BLACK, undefined, 0.3, L2));
-    disc(parts, Fr, sd * (hw - 0.26), 0.74, 0.1, 8, 0xdddddd, HEAD, 0.1, L3);
-    disc(parts, Fr, sd * (hw - 0.5), 0.74, 0.08, 8, 0xdddddd, HEAD, 0.1, L3);
+    // R26: each LED lamp as a chrome reflector ring, a pale lens and a hot
+    // core, so the lamps read as lenses rather than flat discs
+    for (const [cu, r] of [[hw - 0.26, 0.1], [hw - 0.5, 0.08]]) {
+      disc(parts, Fr, sd * cu, 0.74, r + 0.022, 10, CHROME, undefined, 0.12, L2 + 0.004);
+      disc(parts, Fr, sd * cu, 0.74, r, 10, 0xd8dde2, HEAD.map((x) => x * 0.55), 0.06, L3);
+      disc(parts, Fr, sd * cu, 0.74, r * 0.45, 6, 0xffffff, HEAD, 0.05, L4);
+    }
     parts.push(rect(Fr, sd * (hw - 0.64), 0.88, sd * (hw - 0.12), 0.92, 0xeeeeee, DRL, 0.2, L3));
     parts.push(rect(Fr, sd * (hw - 0.14), 0.62, sd * (hw - 0.04), 0.86, 0xffa030, AMBER.map((x) => x * 0.35), 0.2, L3));
   }
@@ -519,7 +558,10 @@ function busGeometry(mobile) {
   // hatches, the cooling pod over the rear, a slim gutter along each edge.
   const top = (x0, z0, x1, z1, color, rough = 0.5, lift = L2) =>
     parts.push(panel([[x0, 4.36, z0], [x1, 4.36, z0], [x1, 4.36, z1], [x0, 4.36, z1]], [0, 1, 0], color, undefined, rough, lift));
-  for (const z of [-3.2, -1.0, 1.2, 3.4]) top(-hw + 0.12, z - 0.015, hw - 0.12, z + 0.015, RED_DARK);
+  // R26: roof seams a little wider and darker, so they read from the high
+  // camera, and the two lengthwise roof-panel joints
+  for (const z of [-3.2, -1.0, 1.2, 3.4]) top(-hw + 0.12, z - 0.022, hw - 0.12, z + 0.022, 0x5e0e0b);
+  for (const sd of [1, -1]) top(sd * 0.62 - 0.018, -L + 2.3, sd * 0.62 + 0.018, L - 0.9, 0x5e0e0b);
   for (const z of [2.4, -1.9]) {
     top(-0.42, z - 0.42, 0.42, z + 0.42, RED_DARK, 0.45);
     top(-0.36, z - 0.36, 0.36, z + 0.36, 0x8e3a33, 0.35, L3);
@@ -698,25 +740,32 @@ function cabGeometry(mobile) {
   parts.push(
     shell(
       [
-        [-L, 0.32],
-        [L, 0.32],
+        // R26: rounded nose and tail below the bumpers, a domed bonnet
+        // and a softer roof crown
+        [-L + 0.08, 0.32],
+        [L - 0.08, 0.32],
+        [L, 0.42],
         [L, 0.78],
-        [L - 0.08, 0.92],
+        [L - 0.03, 0.86],
+        [L - 0.09, 0.93],
         [L - 0.3, 1.0],
+        [0.95, 1.05],
         [1.15, 1.08],
         [0.55, 1.76],
         [0.3, 1.82],
+        [-0.5, 1.845],
         [-1.35, 1.83],
         [-1.6, 1.76],
         [-2.08, 1.16],
         [-L + 0.04, 1.02],
         [-L, 0.9],
+        [-L, 0.42],
       ],
       hw * 2,
       BLACK,
-      0.14,
+      0.12,
       0.1,
-      mobile ? 1 : 2,
+      mobile ? 1 : 3,
     ),
   );
   for (const f of [F.near, F.off]) {
@@ -729,6 +778,10 @@ function cabGeometry(mobile) {
       strip(parts, f, [...uv, uv[0]], 0.035, CHROME, undefined, 0.15, L1);
       parts.push(quad(f, uv, GLASS, emis, 0.05, L2));
     };
+    // R26: one diagonal sky reflection across both door windows
+    const sh = (z, y) => [u(z), y];
+    parts.push(quad(f, [sh(0.62, 1.2), sh(0.42, 1.2), sh(0.12, 1.62), sh(0.32, 1.62)], SHEEN, SHEEN_GLOW, 0.05, L2 + 0.005));
+    parts.push(quad(f, [sh(-0.4, 1.2), sh(-0.62, 1.2), sh(-0.92, 1.64), sh(-0.7, 1.64)], SHEEN, SHEEN_GLOW, 0.05, L2 + 0.005));
     win([[0.98, 1.14], [0.05, 1.14], [0.05, 1.68], [0.56, 1.68]], [0.02, 0.02, 0.02]);
     win([[-0.05, 1.14], [-1.25, 1.14], [-1.25, 1.7], [-0.05, 1.7]], [0.05, 0.045, 0.035]);
     win([[-1.35, 1.14], [-1.95, 1.14], [-1.58, 1.68], [-1.35, 1.68]], [0.02, 0.02, 0.02]);
@@ -741,7 +794,7 @@ function cabGeometry(mobile) {
     // Door shut lines and handles, sill, wheel arches with flared lips.
     for (const z of [1.0, -0.02, -1.3]) strip(parts, f, [[u(z), 0.46], [u(z), 1.1]], 0.018, 0x000000, undefined, 0.6, L2);
     for (const z of [0.12, -0.2]) parts.push(rect(f, u(z) - 0.08, 1.0, u(z) + 0.08, 1.04, CHROME, undefined, 0.15, L3));
-    parts.push(rect(f, -L, 0.32, L, 0.44, 0x1c1c1c, undefined, 0.6, L1));
+    parts.push(rect(f, -L + 0.08, 0.32, L - 0.08, 0.44, 0x1c1c1c, undefined, 0.6, L1));
     for (const az of CAB.axles) {
       const c = u(az),
         arch = [];
@@ -765,6 +818,12 @@ function cabGeometry(mobile) {
     parts.push(panel([[-w, y0, z0], [w, y0, z0], [w, y1, z1], [-w, y1, z1]], n, GLASS, [0.02, 0.02, 0.02], 0.05, L2));
   };
   slope(1.12, 1.1, 0.6, 1.72, hw - 0.12, [0, 0.52, 0.6]);
+  // R26: a sky streak across the sloping windscreen, the wipers, and the
+  // roof's transverse seam over the partition
+  parts.push(panel([[0.05, 1.14, 1.09], [0.32, 1.14, 1.09], [0.62, 1.66, 0.64], [0.35, 1.66, 0.64]], [0, 0.52, 0.6], SHEEN, SHEEN_GLOW, 0.05, L2 + 0.005));
+  for (const sd of [1, -1])
+    parts.push(panel([[sd * 0.08, 1.15, 1.08], [sd * 0.62, 1.15, 1.08], [sd * 0.6, 1.18, 1.055], [sd * 0.08, 1.18, 1.055]], [0, 0.52, 0.6], 0x0c0c0c, undefined, 0.5, L3));
+  parts.push(panel([[-hw + 0.14, 1.834, -0.12], [hw - 0.14, 1.834, -0.12], [hw - 0.14, 1.834, -0.09], [-hw + 0.14, 1.834, -0.09]], [0, 1, 0], 0x1c1c1e, undefined, 0.4, L2));
   slope(-2.06, 1.18, -1.62, 1.73, hw - 0.16, [0, 0.47, -0.55]);
   for (const sd of [1, -1])
     parts.push(panel([[sd * (hw - 0.12), 1.83, -1.3], [sd * (hw - 0.08), 1.83, -1.3], [sd * (hw - 0.08), 1.83, 0.3], [sd * (hw - 0.12), 1.83, 0.3]], [0, 1, 0], CHROME, undefined, 0.15, L2));
@@ -772,6 +831,10 @@ function cabGeometry(mobile) {
   // its lettering in dark strokes on both faces.
   parts.push(box(0, 1.87, 0.25, 0.62, 0.06, 0.24, BLACK, undefined, 0.3));
   parts.push(box(0, 1.98, 0.25, 0.56, 0.16, 0.2, 0xffb020, [2.6, 1.55, 0.2], 0.3));
+  // R26: the sign's chrome cap and end plates, and its glow on the roof
+  parts.push(box(0, 2.065, 0.25, 0.6, 0.018, 0.22, CHROME, undefined, 0.12));
+  for (const sd of [1, -1]) parts.push(box(sd * 0.29, 1.98, 0.25, 0.02, 0.17, 0.215, CHROME, undefined, 0.12));
+  parts.push(panel([[-0.5, 1.836, -0.1], [0.5, 1.836, -0.1], [0.5, 1.82, 0.36], [-0.5, 1.82, 0.36]], [0, 1, 0], 0x0b0b0c, [0.16, 0.09, 0.012], 0.2, L1));
   for (const f of [{ to: (u, v) => [u, v, 0.35], n: [0, 0, 1] }, { to: (u, v) => [-u, v, 0.15], n: [0, 0, -1] }])
     lettering(parts, f, -0.2, 0.22, 1.93, 0.08, stream(5), [0.3, 0.16, 0.01], L1);
   // Front: grille, round headlamps in chrome rings, indicators, bumper.
@@ -780,11 +843,17 @@ function cabGeometry(mobile) {
   parts.push(rect(Fr, -0.27, 0.5, 0.27, 0.84, 0x101010, undefined, 0.5, L2));
   for (let k = 0; k < 5; k++) parts.push(rect(Fr, -0.27, 0.53 + k * 0.065, 0.27, 0.55 + k * 0.065, CHROME, undefined, 0.15, L3));
   for (const sd of [1, -1]) {
-    disc(parts, Fr, sd * 0.62, 0.72, 0.15, 10, CHROME, undefined, 0.15, L1);
-    disc(parts, Fr, sd * 0.62, 0.72, 0.12, 10, 0xdddddd, HEAD, 0.1, L2);
+    disc(parts, Fr, sd * 0.62, 0.72, 0.15, mobile ? 10 : 14, CHROME, undefined, 0.1, L1);
+    // R26: a dark reflector ring, the pale lens and a hot core, plus the
+    // small sidelight beside it
+    disc(parts, Fr, sd * 0.62, 0.72, 0.125, mobile ? 10 : 14, BEZEL, undefined, 0.2, L1 + 0.005);
+    disc(parts, Fr, sd * 0.62, 0.72, 0.11, mobile ? 10 : 14, 0xd8dde2, HEAD.map((x) => x * 0.55), 0.06, L2);
+    disc(parts, Fr, sd * 0.62, 0.72, 0.05, 8, 0xffffff, HEAD, 0.05, L3);
+    disc(parts, Fr, sd * 0.4, 0.62, 0.035, 6, 0xeeeeee, DRL.map((x) => x * 0.5), 0.1, L2);
     parts.push(rect(Fr, sd * 0.82, 0.5, sd * 0.92, 0.58, 0xffa030, AMBER.map((x) => x * 0.3), 0.2, L2));
   }
-  parts.push(rect(Fr, -hw, 0.32, hw, 0.46, 0x9a9a9a, undefined, 0.25, L1));
+  parts.push(rect(Fr, -hw + 0.06, 0.32, hw - 0.06, 0.46, CHROME, undefined, 0.1, L1));
+  parts.push(rect(Fr, -hw + 0.06, 0.385, hw - 0.06, 0.4, 0x1a1a1a, undefined, 0.5, L2));
   parts.push(rect(Fr, -0.26, 0.34, 0.26, 0.44, 0xe8e8e0, [0.04, 0.04, 0.04], 0.4, L2));
   // Rear: tail lamps, plate, bumper.
   const R = F.rear;
@@ -793,7 +862,10 @@ function cabGeometry(mobile) {
     parts.push(rect(R, sd * (hw - 0.36), 0.62, sd * (hw - 0.1), 0.68, 0xffa030, AMBER.map((x) => x * 0.25), 0.2, L1));
   }
   parts.push(rect(R, -0.26, 0.5, 0.26, 0.62, 0xd8b821, [0.2, 0.16, 0.02], 0.4, L1));
-  parts.push(rect(R, -hw, 0.32, hw, 0.46, 0x9a9a9a, undefined, 0.25, L1));
+  parts.push(rect(R, -hw + 0.06, 0.32, hw - 0.06, 0.46, CHROME, undefined, 0.1, L1));
+  parts.push(rect(R, -hw + 0.06, 0.385, hw - 0.06, 0.4, 0x1a1a1a, undefined, 0.5, L2));
+  // R26: the rear screen's sky streak
+  parts.push(panel([[0.1, 1.22, -2.03], [0.36, 1.22, -2.03], [0.62, 1.68, -1.66], [0.36, 1.68, -1.66]], [0, 0.47, -0.55], SHEEN, SHEEN_GLOW, 0.05, L2 + 0.005));
   parts.push(under(hw, L));
   return mergeGeometries(parts);
 }
@@ -865,8 +937,17 @@ if (seg > 0.5) {
     s.fragmentShader = s.fragmentShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vEmis;\nvarying float vRough;")
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor = vRough;")
-      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += vEmis;");
+      .replace(
+        "#include <emissivemap_fragment>",
+        // R26: a clear-coat style rim on the glossy parts (cab paint, glass,
+        // chrome), so their curves catch the grey sky from the chase camera.
+        `#include <emissivemap_fragment>
+totalEmissiveRadiance += vEmis;
+float vfr = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 4.0);
+totalEmissiveRadiance += vec3(0.075, 0.08, 0.092) * vfr * smoothstep(0.32, 0.06, vRough);`,
+      );
   };
+  m.customProgramCacheKey = () => "london-traffic-vehicle-r26";
   return m;
 }
 // The soft pool a lamp throws on the wet road: a radial falloff, stretched.

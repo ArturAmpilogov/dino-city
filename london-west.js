@@ -197,15 +197,20 @@ function paintFacade(size) {
   // tr: tracery albedo (DC42: lighter on the Abbey-only row).
   const windowAt = (x, y, w, h, lights, rise, transom = true, tr = "#d9cfba") => {
     const ys = y + rise;
-    // Surround: three receding orders.
+    // Surround: three receding orders. Request 26 (second pass): the orders
+    // step darker inwards in the albedo too, ending in a shadowed reveal, so
+    // an unlit window reads as a deep black recess and not a flat patch.
     for (let o = 3; o >= 1; o--) {
       archPath(H, x - o * 2.4, ys, w + o * 4.8, rise + o * 1.6, y + h + o * 1.2);
       H.fillStyle = gray(150 - o * 14);
       H.fill();
       archPath(A, x - o * 2.4, ys, w + o * 4.8, rise + o * 1.6, y + h + o * 1.2);
-      A.fillStyle = `rgba(150,132,104,${0.1 + o * 0.04})`;
+      A.fillStyle = o === 3 ? "rgba(246,238,220,0.5)" : `rgba(96,82,62,${0.5 - o * 0.12})`;
       A.fill();
     }
+    archPath(A, x - 1.8, ys, w + 3.6, rise + 1.2, y + h + 1);
+    A.fillStyle = "rgba(38,32,26,0.75)";
+    A.fill();
     // Glass.
     archPath(A, x, ys, w, rise, y + h);
     A.fillStyle = "#283039";
@@ -267,22 +272,56 @@ function paintFacade(size) {
     rect(H, gray(70), x - 6, y + h + 3, w + 12, 2);
   };
   // Blind cusped panel (Perpendicular panelling).
-  const panel = (x, y, w, h, depth = 96) => {
+  // Request 26 (second pass): the recess is painted into the albedo as well
+  // as the normal map (normals vanish at play distance): a pale moulded
+  // frame, a dark interior shaded deepest under the arched head and along
+  // the left jamb, a lit right jamb and sill. shade 0..1 sets how deep.
+  const panel = (x, y, w, h, depth = 96, shade = 0.42) => {
     archPath(H, x, y + w * 0.6, w, w * 0.6, y + h);
     H.fillStyle = gray(depth);
     H.fill();
-    archPath(A, x, y + w * 0.6, w, w * 0.6, y + h);
-    A.fillStyle = "rgba(110,95,70,0.16)";
+    archPath(A, x - 3, y + w * 0.6, w + 6, w * 0.6 + 2.4, y + h + 2);
+    A.fillStyle = `rgba(248,240,222,${0.3 + shade * 0.35})`;
     A.fill();
+    A.save();
+    archPath(A, x, y + w * 0.6, w, w * 0.6, y + h);
+    A.clip();
+    const g = A.createLinearGradient(0, y, 0, y + h);
+    g.addColorStop(0, `rgba(34,28,22,${0.25 + shade * 0.7})`);
+    g.addColorStop(0.35, `rgba(52,44,34,${0.1 + shade * 0.55})`);
+    g.addColorStop(1, `rgba(70,60,46,${shade * 0.45})`);
+    A.fillStyle = g;
+    A.fillRect(x, y, w, h);
+    const j = Math.max(2, w * 0.12);
+    A.fillStyle = `rgba(28,22,18,${shade * 0.45})`;
+    A.fillRect(x, y, j, h);
+    A.fillStyle = `rgba(240,228,204,${shade * 0.35})`;
+    A.fillRect(x + w - j * 0.6, y + w * 0.6, j * 0.6, h);
+    A.restore();
+    rect(A, `rgba(250,244,228,${0.25 + shade * 0.4})`, x - 2, y + h - 1, w + 4, 3);
     // Cusps.
     H.fillStyle = gray(150);
     H.beginPath();
     H.arc(x + w * 0.5, y + w * 0.62, w * 0.16, 0, TAU);
     H.fill();
+    A.fillStyle = `rgba(236,226,204,${0.2 + shade * 0.5})`;
+    A.beginPath();
+    A.arc(x + w * 0.5, y + w * 0.62, w * 0.16, 0, TAU);
+    A.fill();
     // Frame.
     H.strokeStyle = gray(176);
     H.lineWidth = 1.6;
     H.strokeRect(x - 1, y - 1, w + 2, h + 2);
+  };
+  // Shadow cast across the bay edge by a buttress or attached shaft.
+  const edgeShadow = (a = 0.4) => {
+    const g = A.createLinearGradient(0, 0, 256, 0);
+    g.addColorStop(0, `rgba(44,36,28,${a})`);
+    g.addColorStop(0.07, "rgba(44,36,28,0)");
+    g.addColorStop(0.95, "rgba(44,36,28,0)");
+    g.addColorStop(1, `rgba(44,36,28,${a * 0.6})`);
+    A.fillStyle = g;
+    A.fillRect(0, 0, 256, 256);
   };
   const shield = (cx, cy, s) => {
     for (const [C, style] of [
@@ -335,6 +374,11 @@ function paintFacade(size) {
     rect(H, gray(190), 0, 220, 256, 6);
     rect(H, gray(160), 0, 226, 256, 30);
     rect(A, "rgba(150,135,110,0.25)", 0, 226, 256, 30);
+    // Request 26 (second pass): lit weathering of the base course over a
+    // shadow line, and a weathered (darker, greyer) plinth below.
+    rect(A, "rgba(252,246,230,0.45)", 0, 220, 256, 5);
+    rect(A, "rgba(40,34,28,0.55)", 0, 225, 256, 3);
+    rect(A, "rgba(92,86,78,0.3)", 0, 228, 256, 28);
     windowAt(64, 60, 128, 140, 3, 22, false);
     panel(18, 50, 30, 160);
     panel(208, 50, 30, 160);
@@ -364,30 +408,56 @@ function paintFacade(size) {
     bayEdges();
     rect(H, gray(200), 0, 226, 256, 10); // string course
     rect(H, gray(80), 0, 236, 256, 4);
+    // Request 26 (second pass): lit string course over a dark drip shadow,
+    // and the cresting cut out against shadowed gaps, so the roof edge reads.
+    rect(A, "rgba(250,244,228,0.45)", 0, 226, 256, 10);
+    rect(A, "rgba(40,32,24,0.6)", 0, 236, 256, 5);
     for (let i = 0; i < 4; i++) {
-      panel(10 + i * 62, 70, 52, 140, 100);
+      panel(10 + i * 62, 70, 52, 140, 100, 0.5);
       quatrefoil(36 + i * 62, 100, 26);
     }
     // Cresting line on top.
+    rect(A, "rgba(46,38,30,0.45)", 0, 4, 256, 20);
     for (let x = 0; x < 256; x += 16) {
       rect(H, gray(190), x + 4, 6, 8, 18);
-      rect(A, "rgba(255,248,230,0.2)", x + 4, 6, 8, 18);
+      rect(A, "rgba(255,248,230,0.7)", x + 4, 6, 8, 18);
     }
     rect(H, gray(196), 0, 24, 256, 8);
+    rect(A, "rgba(252,246,230,0.5)", 0, 24, 256, 5);
+    rect(A, "rgba(40,32,24,0.45)", 0, 29, 256, 4);
   })(ROW.PARAPET);
   each(() => {
     courses(0, 256, 40);
     bayEdges();
-    panel(18, 14, 96, 228, 92);
-    panel(142, 14, 96, 228, 92);
-    rect(H, gray(170), 62, 14, 4, 228);
-    rect(H, gray(170), 190, 14, 4, 228);
+    edgeShadow(0.5);
+    // Request 26 (second pass): the Elizabeth Tower's blind lancets, deep
+    // and dark with a pale central mullion carrying a Y of tracery, so each
+    // pair reads as two arched lights in a frame and not a gold band.
+    panel(18, 14, 96, 228, 92, 0.85);
+    panel(142, 14, 96, 228, 92, 0.85);
+    for (const mx of [66, 190]) {
+      rect(H, gray(170), mx - 3, 14, 6, 228);
+      rect(A, "rgba(250,242,224,0.82)", mx - 3, 70, 6, 172);
+      rect(A, "rgba(40,32,26,0.5)", mx + 3, 70, 2, 172);
+      A.strokeStyle = "rgba(250,242,224,0.75)";
+      A.lineWidth = 4;
+      for (const s of [-1, 1]) {
+        A.beginPath();
+        A.moveTo(mx, 72);
+        A.quadraticCurveTo(mx + s * 20, 52, mx + s * 44, 66);
+        A.stroke();
+      }
+    }
+    // Lit sill band under the pair.
+    rect(A, "rgba(252,246,230,0.55)", 0, 242, 256, 4);
+    rect(A, "rgba(40,32,24,0.5)", 0, 246, 256, 3);
   })(ROW.BLIND);
   each(() => {
     courses(0, 256, 40);
     bayEdges();
-    panel(14, 14, 60, 228, 92);
-    panel(182, 14, 60, 228, 92);
+    edgeShadow(0.5);
+    panel(14, 14, 60, 228, 92, 0.8);
+    panel(182, 14, 60, 228, 92, 0.8);
     windowAt(104, 30, 48, 190, 1, 26, true);
   })(ROW.SLIT);
   each(() => {
@@ -541,48 +611,90 @@ function paintOrnament(size) {
   {
     const cx = 256,
       cy = 256;
+    // Request 26: the surround reads as gilt tracery on Prussian blue (UK
+    // Parliament east-dial photos), not a dark square: a broad gilded frame
+    // with ball flowers, and pierced gilt foils filling each spandrel.
     A.fillStyle = BLUE;
     A.fillRect(0, 0, 512, 512);
+    A.fillStyle = GOLD;
+    A.fillRect(0, 0, 512, 20);
+    A.fillRect(0, 492, 512, 20);
+    A.fillRect(0, 0, 20, 512);
+    A.fillRect(492, 0, 20, 512);
+    A.fillStyle = BLUE;
+    for (let t = 34; t < 480; t += 26)
+      for (const [x, y] of [
+        [t, 10],
+        [t, 502],
+        [10, t],
+        [502, t],
+      ]) {
+        A.beginPath();
+        A.arc(x, y, 4, 0, TAU);
+        A.fill();
+      }
     A.strokeStyle = GOLD;
-    A.lineWidth = 10;
-    A.strokeRect(8, 8, 496, 496);
-    A.lineWidth = 3;
-    A.strokeRect(22, 22, 468, 468);
-    // Spandrel tracery: gilded foils in the four corners.
+    A.lineWidth = 4;
+    A.strokeRect(32, 32, 448, 448);
     for (const [sx, sy] of [
       [1, 1],
       [-1, 1],
       [1, -1],
       [-1, -1],
     ]) {
-      const ox = cx + sx * 205,
-        oy = cy + sy * 205;
-      A.lineWidth = 3;
-      for (let r = 14; r < 60; r += 15) {
+      const ox = cx + sx * 196,
+        oy = cy + sy * 196;
+      // Quatrefoil boss, pierced blue at its heart.
+      A.fillStyle = GOLD;
+      A.beginPath();
+      for (let i = 0; i < 4; i++) A.arc(ox + Math.cos((i * TAU) / 4 + TAU / 8) * 17, oy + Math.sin((i * TAU) / 4 + TAU / 8) * 17, 17, 0, TAU);
+      A.fill();
+      A.fillStyle = BLUE;
+      A.beginPath();
+      A.arc(ox, oy, 9, 0, TAU);
+      A.fill();
+      A.fillStyle = GOLD;
+      A.beginPath();
+      A.arc(ox, oy, 4, 0, TAU);
+      A.fill();
+      // Two mouchettes curling along the ring to the frame.
+      A.strokeStyle = GOLD;
+      A.lineWidth = 7;
+      for (const swap of [0, 1]) {
+        const ax = swap ? sx * 236 : sx * 120,
+          ay = swap ? sy * 120 : sy * 236;
         A.beginPath();
-        A.arc(ox, oy, r, 0, TAU);
+        A.moveTo(cx + ax, cy + ay);
+        A.quadraticCurveTo(cx + sx * 222, cy + sy * 222, ox, oy);
         A.stroke();
       }
+      A.lineWidth = 3;
       A.beginPath();
-      A.moveTo(cx + sx * 150, cy + sy * 240);
-      A.quadraticCurveTo(cx + sx * 230, cy + sy * 230, cx + sx * 240, cy + sy * 150);
+      A.arc(ox, oy, 40, 0, TAU);
       A.stroke();
     }
-    // Gilded outer ring.
+    // Gilded outer ring with cusping round the glass.
     A.fillStyle = GOLD;
     A.beginPath();
-    A.arc(cx, cy, 236, 0, TAU);
+    A.arc(cx, cy, 240, 0, TAU);
     A.fill();
     A.fillStyle = BLUE;
     A.beginPath();
-    A.arc(cx, cy, 226, 0, TAU);
+    A.arc(cx, cy, 230, 0, TAU);
     A.fill();
-    // Opal glass.
-    A.fillStyle = "#f2ecdc";
+    A.fillStyle = GOLD;
+    for (let i = 0; i < 48; i++) {
+      const t = (i / 48) * TAU;
+      A.beginPath();
+      A.arc(cx + Math.sin(t) * 226, cy - Math.cos(t) * 226, 5, 0, TAU);
+      A.fill();
+    }
+    // Opal glass: lit softly, so the dial no longer blooms past its frame.
+    A.fillStyle = "#e8dfc8";
     A.beginPath();
     A.arc(cx, cy, 220, 0, TAU);
     A.fill();
-    E.fillStyle = "#fff4dc";
+    E.fillStyle = "#8c7a58";
     E.beginPath();
     E.arc(cx, cy, 220, 0, TAU);
     E.fill();
@@ -1336,11 +1448,29 @@ function elizabethTower(kit) {
     const pts = ring(cx + sx * s, cz + sz * s, 0.62, kit.sides, Math.PI / 8);
     prism(kit, pts, 0, Array.from({ length: 8 }, () => [ROW.ASHLAR, shaftTop / 8]));
   }
-  for (let y = 7.4; y < shaftTop; y += 10) {
-    string(kit, cx - s, cz - s, cx - s, cz + s, y);
-    string(kit, cx - s, cz + s, cx + s, cz + s, y);
-    string(kit, cx + s, cz + s, cx + s, cz - s, y);
-    string(kit, cx + s, cz - s, cx - s, cz - s, y);
+  // Request 26: pronounced relief on the shaft. Attached vertical shafts at
+  // the panel bay edges and bolder stage bands, so the faces cast shadow
+  // lines instead of reading as flat beige bands.
+  const faces4 = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ];
+  const rib = new T.BoxGeometry(0.3, shaftTop - 2.4, 0.3);
+  for (const [nx, nz] of faces4)
+    for (const o of [-1.4, 1.4]) {
+      const m = new T.Matrix4().makeRotationY(Math.atan2(nx, nz));
+      m.setPosition(cx + nx * (s + 0.15) + nz * o, 2.4 + (shaftTop - 2.4) / 2, cz + nz * (s + 0.15) - nx * o);
+      kit.add("facade", rib, m, { uScale: 0.2 });
+    }
+  for (let y = 7.4; y < shaftTop; y += 5) {
+    const out = (y - 7.4) % 10 ? 0.34 : 0.4,
+      h = (y - 7.4) % 10 ? 0.26 : 0.42;
+    string(kit, cx - s, cz - s, cx - s, cz + s, y, out, h);
+    string(kit, cx - s, cz + s, cx + s, cz + s, y, out, h);
+    string(kit, cx + s, cz + s, cx + s, cz - s, y, out, h);
+    string(kit, cx + s, cz - s, cx - s, cz - s, y, out, h);
   }
   // Clock stage: projects 0.35 m; dials 5.2 m across (6.9 m real), centres
   // 39.6 m up (54.9 m real, scaled 0.72).
@@ -1365,11 +1495,24 @@ function elizabethTower(kit) {
     plaque(kit, "dial", fx, dialY, fz, nx, nz, 7.4, 7.4, 0.06);
     plaque(kit, "inscription", fx, dialY - 4.5, fz, nx, nz, 7.4, 1.15, 0.06);
     dials.push({ x: fx + nx * 0.12, y: dialY, z: fz + nz * 0.12, nx, nz });
-    // Gabled crocketed hood over each dial, as on the tower.
+    // Request 26: a moulded stone surround projecting round the gilt square,
+    // with a cusped sill, so the dial sits in a deep frame at play distance.
+    const rot = new T.Matrix4().makeRotationY(Math.atan2(nx, nz));
     const tx = nz,
       tz = -nx; // along the face
-    const ex = fx + nx * 0.25,
-      ez = fz + nz * 0.25;
+    kit.tint(0xdcc79b, 0.02);
+    for (const [w, h, ox, oy, d] of [
+      [7.8, 0.3, 0, 3.75, 0.3],
+      [7.8, 0.34, 0, -3.77, 0.36],
+      [0.3, 7.2, -3.75, 0, 0.3],
+      [0.3, 7.2, 3.75, 0, 0.3],
+    ]) {
+      const m = rot.clone().setPosition(fx + nx * 0.12 + tx * ox, dialY + oy, fz + nz * 0.12 + tz * ox);
+      kit.add("facade", new T.BoxGeometry(w, h, d), m, { uScale: 0.3 });
+    }
+    // Gabled crocketed hood over each dial, as on the tower.
+    const ex = fx + nx * 0.33,
+      ez = fz + nz * 0.33;
     kit.tint(0xd6c093, 0.02);
     kit.tri("facade", [ex - tx * 3.9, dialY + 3.7, ez - tz * 3.9], [ex + tx * 3.9, dialY + 3.7, ez + tz * 3.9], [ex, dialY + 5.4, ez], [0, rowV(ROW.ASHLAR)[0], 2, rowV(ROW.ASHLAR)[0], 1, rowV(ROW.ASHLAR)[1]]);
     // Gilded edge on the gable.
@@ -1407,6 +1550,24 @@ function elizabethTower(kit) {
     [-1, -1],
   ])
     pinnacle(kit, cx + sx * f, cz + sz * f, belfryTop - 1, 0.45, 4.6, true);
+  // Request 26: belfry piers between the five lancets, a drip band over
+  // them and a pinnacle on each pier, so the belfry and roof foot break the
+  // skyline instead of ending in a plain box.
+  const pier = new T.BoxGeometry(0.26, 6.4, 0.34);
+  for (const [nx, nz] of faces) {
+    const rot = new T.Matrix4().makeRotationY(Math.atan2(nx, nz));
+    for (let i = 1; i < 5; i++) {
+      const o = -f + (2 * f * i) / 5;
+      const px = cx + nx * (f + 0.17) + nz * o,
+        pz = cz + nz * (f + 0.17) - nx * o;
+      kit.add("facade", pier, rot.clone().setPosition(px, clockTop + 1.0 + 3.2, pz), { uScale: 0.2 });
+      pinnacle(kit, px, pz, belfryTop, 0.16, 1.6);
+    }
+  }
+  string(kit, cx - f, cz - f, cx - f, cz + f, belfryTop - 0.35, 0.36, 0.35);
+  string(kit, cx - f, cz + f, cx + f, cz + f, belfryTop - 0.35, 0.36, 0.35);
+  string(kit, cx + f, cz + f, cx + f, cz - f, belfryTop - 0.35, 0.36, 0.35);
+  string(kit, cx + f, cz - f, cx - f, cz - f, belfryTop - 0.35, 0.36, 0.35);
   // Steep cast-iron spire roof with two tiers of gilded lucarnes.
   const roofBase = belfryTop + 0.4;
   kit.tint(0x2d3440, 0.02);
@@ -1478,7 +1639,13 @@ function riverFront(kit) {
   // North return facing the bridge (Speaker's House north front).
   block(kit, 25, 80.6, 54, 98, 0, FRONT, { bay: 3.4, skip: "E" });
   pitched(kit, 25, 80.6, 54, 98, 16.1, 6.4, "x", 3);
-  for (let x = 28.4; x < 54; x += 3.4) buttress(kit, x, 80.6, 0, -1, 0, 16.1);
+  // Request 26: buttresses on the painted bay edges (the old 3.4 m step
+  // drifted onto the windows); none inside the Elizabeth Tower.
+  for (let k = 1; k < 9; k++) {
+    const x = 54 - (k * 29) / 9;
+    if (x > 32.6) buttress(kit, x, 80.6, 0, -1, 0, 16.1);
+  }
+  dressBays(kit, 54, 80.6, 25, 80.6, 9, FRONT, (x) => x > 32);
   string(kit, 54, 80.6, 25, 80.6, 4.5);
   string(kit, 54, 80.6, 25, 80.6, 10);
   // Speaker's House pavilion projecting to the river, between two turrets.
@@ -1486,6 +1653,7 @@ function riverFront(kit) {
   pitched(kit, X, 82.6, 59.4, 97, 20.3, 7.6, "z", 2.2);
   turret(kit, 57.2, 84.4, 2.4, 0, 22.4, 7);
   turret(kit, 57.2, 95.2, 2.4, 0, 22.4, 7);
+  dressBays(kit, 59.4, 97, 59.4, 82.6, 4, FRONT_TALL, (x, z) => z > 86.8 && z < 92.8);
   // North wing of the front.
   frontRange(kit, 98, 129.6, X);
   // ---------------- Centre and south ----------------
@@ -1514,7 +1682,52 @@ function riverFront(kit) {
   // South range back to the Victoria Tower.
   block(kit, 19.6, 204.6, 54, 216.4, 0, FRONT, { bay: 3.4, skip: "EN" });
   pitched(kit, 19.6, 204.6, 54, 216.4, 16.1, 6, "x", 0);
-  for (let x = 22.6; x < 54; x += 3.4) buttress(kit, x, 216.4, 0, 1, 0, 16.1);
+  for (let k = 1; k < 10; k++) buttress(kit, 19.6 + (k * 34.4) / 10, 216.4, 0, 1, 0, 16.1);
+}
+
+// Request 26: projecting dressings over the painted openings of one wall
+// (jamb shafts, a label mould with drops, a sill), so near bays read as
+// recessed tracery with real shadow lines. Wall from (x0,z0) to (x1,z1) as
+// built by wall(), n bays, storey stack rows; keep(x, z) filters bay centres.
+// Window extents per row, in the 256-unit atlas cell: x0, x1, top, bottom.
+const WINDOW_CELL = {
+  [ROW.PLINTH]: [64, 192, 60, 200],
+  [ROW.MAIN]: [70, 186, 18, 186],
+  [ROW.UPPER]: [78, 178, 98, 230],
+};
+function dressBays(kit, x0, z0, x1, z1, n, rows, keep = () => true) {
+  const len = Math.hypot(x1 - x0, z1 - z0),
+    ux = (x1 - x0) / len,
+    uz = (z1 - z0) / len;
+  const nx = -uz,
+    nz = ux; // outward, as in wall()
+  const rot = new T.Matrix4().makeRotationY(Math.atan2(nx, nz));
+  const bay = len / n;
+  const at = (t, y, out, g) => {
+    const m = rot.clone().setPosition(x0 + ux * t + nx * out, y, z0 + uz * t + nz * out);
+    kit.add("facade", g, m, { uScale: 0.25 });
+  };
+  for (let i = 0; i < n; i++) {
+    const tc = (i + 0.5) * bay;
+    if (!keep(x0 + ux * tc, z0 + uz * tc)) continue;
+    let y = 0;
+    for (const [row, h] of rows) {
+      const cell = WINDOW_CELL[row];
+      if (cell) {
+        const w = ((cell[1] - cell[0]) / 256) * bay,
+          top = y + h * (1 - cell[2] / 256),
+          bot = y + h * (1 - cell[3] / 256);
+        at(tc, top + 0.12, 0.11, new T.BoxGeometry(w + 0.5, 0.16, 0.22));
+        at(tc, bot - 0.06, 0.13, new T.BoxGeometry(w + 0.36, 0.14, 0.26));
+        if (!kit.mobile)
+          for (const sg of [-1, 1]) {
+            at(tc + sg * (w / 2 + 0.07), (top + bot) / 2, 0.08, new T.BoxGeometry(0.14, top - bot, 0.16));
+            at(tc + sg * (w / 2 + 0.18), top - 0.12, 0.1, new T.BoxGeometry(0.14, 0.42, 0.2));
+          }
+      }
+      y += h;
+    }
+  }
 }
 
 // A wing of the river front: regular bays between hexagonal buttresses with
@@ -1527,6 +1740,9 @@ function frontRange(kit, z0, z1, X) {
     step = (z1 - z0) / bays;
   for (let i = 1; i < bays; i++) if (i < 4 || (i - 4) % 8 || i >= bays - 2) buttress(kit, X, z0 + i * step, 1, 0, 0, 16.1, i % 4 === 0 ? 4.2 : 3);
   for (const y of [4.5, 10, 14.5]) string(kit, X, z1, X, z0, y);
+  // Request 26: the wing seen from Westminster Bridge gets real window
+  // dressings; oriel bays are covered by the oriels.
+  if (z0 < 130) dressBays(kit, X, z1, X, z0, bays, FRONT, (x, z) => (z - z0 - 4 * step) ** 2 > 3.4);
   // Small projecting oriel towers every eight bays break the length, as on
   // the real front.
   for (let i = 4; i < bays - 2; i += 8) {
@@ -2378,8 +2594,26 @@ float westHash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719)))
     // One lighting state per window: bay index, storey, wall.
     vec3 cell = vec3(floor(vEmissiveMapUv.x), floor(vWestPos.y / 4.4), floor((vWestPos.x + vWestPos.z * 1.7) / 9.0) + floor(vWestN.x * 2.0 + vWestN.z * 5.0));
     float h = westHash(cell);
-    float lit = step(h, uLit);
+    // Request 26: limestone variation. Block-to-block tone (courses
+    // staggered, fading out with distance so it never shimmers) and broad
+    // weathering patches, darker at the foot of the walls.
+    vec3 sp = (vWestPos - vWestN * 0.05) * vec3(1.0 / 0.9, 1.0 / 0.45, 1.0 / 0.9);
+    sp.xz += 0.5 * mod(floor(sp.y), 2.0);
+    float stoneV = westHash(floor(sp)) - 0.5;
+    float broad = westHash(floor((vWestPos - vWestN * 0.05) * vec3(0.16, 0.1, 0.16))) - 0.5;
+    float stoneNear = 1.0 - smoothstep(50.0, 150.0, length(vViewPosition));
+    diffuseColor.rgb *= (1.0 + stoneV * 0.12 * stoneNear + broad * 0.07) * mix(0.86, 1.0, smoothstep(0.0, 5.0, vWestPos.y));
+    // Request 26 (second pass): Parliament's limestone toward a cool taupe
+    // (rain-darkened at dusk), not a flat yellow; churches keep their tone.
+    float churchTone = 1.0 - step(-36.0, vWestPos.x);
+    float stoneLum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+    diffuseColor.rgb = mix(diffuseColor.rgb, stoneLum * vec3(1.02, 0.97, 0.9), 0.38 * (1.0 - churchTone));
+    // Rooms facing Westminster Bridge and the north river front are more
+    // often lit and a little warmer: the view the player arrives at.
+    float bridgeSide = step(20.0, vWestPos.x) * (1.0 - smoothstep(128.0, 140.0, vWestPos.z));
+    float lit = step(h, uLit * (1.0 + 0.55 * bridgeSide));
     vec3 warm = mix(vec3(1.0, 0.78, 0.5), vec3(1.0, 0.92, 0.78), westHash(cell + 7.1));
+    warm *= 1.0 + 0.2 * bridgeSide;
     // Churches (the Abbey and St Margaret's, west of x = -46): every window
     // glows faintly through stained glass instead of rooms being lit.
     float church = 1.0 - step(-36.0, vWestPos.x);
@@ -2408,10 +2642,19 @@ float westHash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719)))
     float face = 0.35 + 0.65 * smoothstep(-0.2, 1.0, vWestN.x);
     face = mix(face, 0.5 + 0.5 * smoothstep(-0.2, 0.9, max(-vWestN.z, -vWestN.x)), church);
     float tower = 1.0 - step(6.5, length(vWestPos.xz - vec2(27.2, 75.8)));
-    face = mix(face, 1.0, tower);
-    float fade = mix(0.45 + 0.55 * (1.0 - smoothstep(4.0, 46.0, vWestPos.y)), 0.7 + 0.3 * (1.0 - smoothstep(10.0, 60.0, vWestPos.y)), max(tower, church));
-    float flood = uFlood * side * face * fade * (1.0 + 0.35 * tower + 0.25 * church);
-    totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.8, 0.52) * flood * (1.0 - glow.r * 0.8);
+    // Request 26 (second pass): selective flood. Each tower face takes a
+    // different share (river face brightest, west face in shade) so the
+    // corners read; the palace is lit at its foot and falls off upward; the
+    // tower shaft fades up from its plinth and is picked out again at the
+    // clock stage. Light is a paler sodium-white, not gold.
+    float towerFace = 0.62 + 0.38 * vWestN.x - 0.14 * abs(vWestN.z);
+    face = mix(face, towerFace, tower);
+    float palaceFade = 0.25 + 0.75 * (1.0 - smoothstep(2.0, 20.0, vWestPos.y));
+    float towerFade = 0.3 + 0.7 * (1.0 - smoothstep(3.0, 30.0, vWestPos.y)) + 0.45 * smoothstep(31.0, 34.0, vWestPos.y) * (1.0 - smoothstep(44.0, 47.0, vWestPos.y));
+    float churchFade = 0.7 + 0.3 * (1.0 - smoothstep(10.0, 60.0, vWestPos.y));
+    float fade = mix(mix(palaceFade, churchFade, church), towerFade, tower);
+    float flood = uFlood * side * face * fade * (1.0 + 0.25 * church);
+    totalEmissiveRadiance += diffuseColor.rgb * mix(vec3(1.0, 0.86, 0.66), vec3(1.0, 0.8, 0.52), church) * flood * (1.0 - glow.r * 0.8);
   }`,
       );
   };
