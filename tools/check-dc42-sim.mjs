@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // DC42 SIM regression check: the breakable landmarks ("yerevan-tree" on the
-// Yerevan map, "london-hall" on ?map=london), against a running dev server
+// Yerevan map, "london-hall" and R26 "london-county-hall" on ?map=london),
+// against a running dev server
 // (vite, DEV exposes window.__game). For each, solo dinosaur:
 //   1. three landings from three different sides, the dinosaur walked up
 //      against the footprint facing into it (nose to the wall), each take one
@@ -12,6 +13,11 @@
 //   3. a fourth landing there adds nothing;
 //   4. retry() restores it: hits 0, not smashed, collision back,
 //      setLandmarkHits(0) and setSmashed(false).
+// R26 HALL, County Hall only: once down, nothing blocks a giant inside its
+// footprint, on the Eye walk in front of it or along its north end except
+// the Eye's own legs; and a host snapshot (state.landmarkHits and
+// smashedKiosks as a guest receives them) shows stage 2, then 3 with the
+// collision gone, then 0 again.
 // The builder must register the real footprint (no synthetic stand-in); the
 // run fails without it. Darts and hoses cannot freeze the dinosaur during the
 // check, and every wait polls on a timer (not rAF) so a slow renderer only
@@ -122,8 +128,9 @@ async function run(browser, map, id, building) {
         let best = null;
         // Outward from the centre: the first stance clear of every block
         // with the head clear too is where walk() would have stopped. Out to
-        // 60 m: the hall's north and south walls sit 44.5 m (31 + 13.5) out.
-        for (let r = 0; r < 60 && !best; r += 0.25) {
+        // 80 m: the hall's north and south walls sit 44.5 m (31 + 13.5) out,
+        // County Hall's 56 m plus the body and head.
+        for (let r = 0; r < 80 && !best; r += 0.25) {
           const x = b.x + Math.sin(side) * r,
             z = b.z + Math.cos(side) * r;
           if (g.valid(x, z, 2, true) && g.headDepth(x, z, a) === 0) best = { x, z, a };
@@ -186,6 +193,27 @@ async function run(browser, map, id, building) {
   check(after.levelled === start.levelled + (building ? 1 : 0), `${id}: levelled ${building ? "+1 (building)" : "+0 (not a building)"}`, `${start.levelled} -> ${after.levelled}`);
   const clear = await page.evaluate((id) => __game.fixed.filter((b) => b.kioskId === id).every((b) => __game.valid(b.x, b.z, 0.5)), id);
   check(clear, `${id}: collision cleared at its footprint`);
+  if (id === "london-county-hall") {
+    // A 3 m grid over the footprint, the walk in front (x 160..177) and the
+    // north end's lane (z -92..-84); a giant (r 2) must stand everywhere but
+    // the Eye legs' footings at x 175, z -45 +- 10.5 and the river. It stops
+    // at x 247: east of that stands Two Southbank Place (OSM block, x 250..293,
+    // z -102..-83), its own breakable building.
+    const blocked = await page.evaluate((id) => {
+      const g = __game,
+        out = [];
+      for (let x = 161; x <= 247; x += 3)
+        for (let z = -92; z <= 26; z += 3) {
+          if (Math.hypot(x - 175, z + 55.5) < 5 || Math.hypot(x - 175, z + 34.5) < 5) continue;
+          if (!g.valid(x, z, 2, true)) {
+            const by = g.fixed.filter((b) => b.kioskId !== id && x > b.minX - 2 && x < b.maxX + 2 && z > b.minZ - 2 && z < b.maxZ + 2).map((b) => b.kioskId ?? b.name ?? "fixed");
+            out.push(`${x},${z}:${by.join("+") || "other"}`);
+          }
+        }
+      return out;
+    }, id);
+    check(blocked.length === 0, `${id}: no leftover blocker in, in front of or north of the rubble`, blocked.slice(0, 12).join(" "));
+  }
   if (map) {
     const onMap = await page.evaluate((id) => __game.navWorld?.fixed.some((b) => b.kioskId === id), id);
     check(!onMap, `${id}: gone from the minimap's fixed shapes`);
@@ -215,13 +243,36 @@ async function run(browser, map, id, building) {
   check(restored, `${id}: retry restores collision`);
   calls = await page.evaluate(() => __calls.splice(0));
   check(calls.some((c) => c[0] === "hits" && c[1] === 0) && calls.some((c) => c[0] === "smashed" && c[1] === false), `${id}: retry calls setLandmarkHits(0), setSmashed(false)`, JSON.stringify(calls));
+  if (id === "london-county-hall") {
+    // A guest takes the host's state whole; syncKiosks shows it each frame.
+    // Its stage from the footprint's top (london-city.js: 30, 30, 22, 4);
+    // a page-side import() may be a fresh module instance after an HMR edit.
+    const stageOf = () => page.evaluate((id) => ({ 30: 0, 22: 2, 4: 3 })[__game.fixed.find((b) => b.kioskId === id)?.top] ?? -1, id);
+    const blocks = () => page.evaluate((id) => __game.fixed.filter((b) => b.kioskId === id).some((b) => !__game.valid(b.x, b.z, 0.5)), id);
+    await page.evaluate((id) => (__game.state.landmarkHits = { ...(__game.state.landmarkHits ?? {}), [id]: 2 }), id);
+    await page.waitForTimeout(400);
+    const s2 = await stageOf();
+    check(s2 === 2 && (await blocks()), `${id}: snapshot at 2 hits shows stage 2, still solid`, `stage ${s2}`);
+    await page.evaluate((id) => {
+      __game.state.landmarkHits = { ...__game.state.landmarkHits, [id]: 3 };
+      __game.state.smashedKiosks = [...(__game.state.smashedKiosks ?? []), id];
+    }, id);
+    await page.waitForTimeout(400);
+    const s3 = await stageOf();
+    check(s3 === 3 && !(await blocks()), `${id}: snapshot at 3 hits shows the rubble, collision gone`, `stage ${s3}`);
+    await page.evaluate(() => __game.retry());
+    await page.waitForFunction((id) => __game.landmarkHits(id) === 0, id, POLL);
+    await page.waitForTimeout(400);
+    check((await stageOf()) === 0 && (await blocks()), `${id}: retry after a snapshot stands it again`);
+  }
   await page.close();
 }
 
 // CHROME: an explicit browser binary when Playwright's own is not installed.
 // No forced SwiftShader: the GPU stays in use, software only as a fallback.
 const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"], ...(process.env.CHROME ? { executablePath: process.env.CHROME } : {}) });
-for (const [map, id, building] of [["", "yerevan-tree", false], ["london", "london-hall", true]])
+const only = process.env.ONLY;
+for (const [map, id, building] of [["", "yerevan-tree", false], ["london", "london-hall", true], ["london", "london-county-hall", true]].filter((r) => !only || r[1] === only))
   try {
     await run(browser, map, id, building);
   } catch (error) {

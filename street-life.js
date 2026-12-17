@@ -26,7 +26,7 @@
 
 import * as T from "three";
 import mapData from "./map-data.json";
-import { contains, near } from "./footprint.js";
+import { contains, near, prepare } from "./footprint.js";
 import { PLAY_RADIUS } from "./city.js";
 import { lampSites } from "./street-furniture.js";
 import * as PARK from "./parks.js";
@@ -1778,7 +1778,7 @@ export function createStreetLife(scene, city) {
   }
   for (const h of huts) {
     taken.push([h.x, h.z, 1.9]);
-    statics.push({ geometry: G.hut, matrix: yawMatrix(h.x, 0, h.z, h.yaw), color: new T.Color(1, 1, 1) });
+    statics.push((h.static = { geometry: G.hut, matrix: yawMatrix(h.x, 0, h.z, h.yaw), color: new T.Color(1, 1, 1) }));
   }
 
   // Tourist information pavilion: representative, on the pavement nearest
@@ -1821,9 +1821,10 @@ export function createStreetLife(scene, city) {
     }
     if (!fits) continue;
     const flavour = kiosks.length % 3;
-    kiosks.push({ x: kx, z: kz, yaw });
+    const st = { geometry: G.kiosks[flavour], matrix: yawMatrix(kx, 0, kz, yaw), color: new T.Color(1, 1, 1) };
+    kiosks.push({ x: kx, z: kz, yaw, static: st });
     taken.push([kx, kz, 1.9]);
-    statics.push({ geometry: G.kiosks[flavour], matrix: yawMatrix(kx, 0, kz, yaw), color: new T.Color(1, 1, 1) });
+    statics.push(st);
   }
 
   // Snowflakes on lamp posts near the square, facing along the street, and
@@ -3181,19 +3182,62 @@ export function createStreetLife(scene, city) {
     s.z = e.z;
     s.crushed = false;
   }
+  // Flattened look: a walk-through squashes a prop; a landed stomp on a fair
+  // hut or kiosk (game.js setSmashed) flattens it further and darker.
+  function flatten(s, sy, shade) {
+    s.crushed = true;
+    if (s.isFar) {
+      s.isFar = false;
+      mesh.setGeometryIdAt(s.instance, s.near);
+    }
+    const m = s.matrix.clone().multiply(new T.Matrix4().makeScale(1.12 + (0.22 - sy) * 0.6, sy, 1.12 + (0.22 - sy) * 0.6));
+    mesh.setMatrixAt(s.instance, m);
+    mesh.setColorAt(s.instance, new T.Color(shade, shade * 0.95, shade * 0.9));
+  }
   function crushNear(a) {
     for (const s of crushables) {
       if (s.crushed || Math.hypot(s.x - a.x, s.z - a.z) > a.r + 1.2) continue;
-      s.crushed = true;
-      if (s.isFar) {
-        s.isFar = false;
-        mesh.setGeometryIdAt(s.instance, s.near);
-      }
-      const m = s.matrix.clone().multiply(new T.Matrix4().makeScale(1.12, 0.22, 1.12));
-      mesh.setMatrixAt(s.instance, m);
-      mesh.setColorAt(s.instance, new T.Color(0.55, 0.52, 0.5));
+      flatten(s, 0.22, 0.55);
     }
   }
+  // R26 STALLS: each fair hut and street kiosk is a stomp target on the
+  // fixed-kiosk plumbing (game.js): a trigger-only outline (no collision,
+  // routing or cover change, so walking still only squashes it locally)
+  // with a stable id from its spot and setSmashed(on) for the replicated
+  // state (KIOSK_PTS once, no building section; a retry sends false).
+  const footprints = [];
+  const stall = (prefix, o, hw, hd) => {
+    const s = o.static,
+      c = Math.cos(o.yaw),
+      sn = Math.sin(o.yaw),
+      ring = [];
+    // local x -> world (c, -s), local z -> world (s, c), as propClear.
+    for (const [u, v] of [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]]) ring.push(o.x + u * c + v * sn, o.z - u * sn + v * c);
+    const kioskId = `${prefix}${Math.round(o.x * 10)}_${Math.round(o.z * 10)}`;
+    if (footprints.some((f) => f.kioskId === kioskId)) return;
+    s.smashed = false;
+    footprints.push(
+      prepare(ring, {
+        h: 0,
+        walkable: true,
+        trigger: true,
+        kioskId,
+        setSmashed(on) {
+          on = !!on;
+          if (on === s.smashed) return;
+          s.smashed = on;
+          if (on) flatten(s, 0.12, 0.42);
+          else {
+            s.crushed = false;
+            mesh.setMatrixAt(s.instance, s.matrix);
+            mesh.setColorAt(s.instance, s.color);
+          }
+        },
+      }),
+    );
+  };
+  for (const h of huts) stall("yerevan-hut-", h, 1.75, 1.6);
+  for (const k of kiosks) stall("yerevan-kiosk-", k, 1.5, 1.4);
   // A landed stomp right on a car (not a bus) flattens it, hazards on,
   // until the street is put back.
   function crushCar(c) {
@@ -3205,7 +3249,8 @@ export function createStreetLife(scene, city) {
   }
   function reset() {
     for (const s of crushables)
-      if (s.crushed) {
+      // R26 STALLS: a stomped stall stays down until game.js says otherwise.
+      if (s.crushed && !s.smashed) {
         s.crushed = false;
         mesh.setMatrixAt(s.instance, s.matrix);
         mesh.setColorAt(s.instance, s.color);
@@ -3519,6 +3564,9 @@ export function createStreetLife(scene, city) {
   update(1 / 60, false, []);
   update.reset = reset;
   update.mesh = mesh;
+  // R26 STALLS: the huts' and kiosks' stomp outlines (arena.js adds them to
+  // city.fixed).
+  update.footprints = footprints;
   update.stats = () => ({
     far: { cars: cars.filter((c) => c.isFar).length, people: walkers.filter((p) => p.isFar).length, statics: statics.filter((x) => x.isFar).length },
     cars: cars.length,

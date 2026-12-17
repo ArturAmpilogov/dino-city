@@ -5866,6 +5866,8 @@ for (const load of FOREIGN ? [] : Object.values(import.meta.glob("./street-life.
   load()
     .then((m) => {
       streetLife = m.createStreetLife?.(scene, city) ?? null;
+      // R26 STALLS: the fair huts' and kiosks' stomp targets.
+      for (const f of streetLife?.footprints ?? []) addFootprint(f);
     })
     .catch((e) => console.warn("street life", e))
     .finally(() => (lifeSettled = true));
