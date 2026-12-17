@@ -2,10 +2,17 @@
 // flat key/value strings without the scope prefix. Lanes read them with
 //   import { t, lang } from "./i18n.js";
 //   t("scope.key", { count: 3 })   // "{count}" in the string is replaced
-// The language is fixed for the page's life: switching saves the choice and
-// reloads the same URL (room links included). English is the default and
+// The language is fixed for the page's life and shown in the path (/en, /fr,
+// /es, /ru, /hy): switching saves the choice and loads the same address on
+// the new path (room links included). English is the default and
 // the fallback for any key a language does not have yet; a key missing
 // everywhere comes back as the key itself, so nothing ever throws.
+
+// LANG-URL: the supported languages (autonyms, menu order), the maps and the
+// address rules live in site-url.js, shared with the inline loader in
+// index.html, so both pick the same language and map.
+import { LANGS, MAPS, isLang, langHref, pageMap, startLang, LANG_STORE } from "./site-url.js";
+export { LANGS, MAPS };
 
 // Bundled at build time (and live in Vite dev), so no request is made and
 // a scope another lane has not written yet simply falls back to English.
@@ -14,17 +21,6 @@ const files = import.meta.glob("./locales/*/*.json", {
   import: "default",
 });
 
-// Autonyms for the selector, in menu order.
-export const LANGS = {
-  en: "English",
-  ru: "Русский",
-  hy: "Հայերեն",
-  fr: "Français",
-  es: "Español",
-  de: "Deutsch",
-};
-const STORE = "dc-lang";
-
 const table = {};
 for (const [path, data] of Object.entries(files)) {
   const m = path.match(/locales\/([a-z]{2})\/([a-z0-9_-]+)\.json$/);
@@ -32,45 +28,22 @@ for (const [path, data] of Object.entries(files)) {
   ((table[m[1]] ??= {})[m[2]] = data);
 }
 
-function stored() {
-  try {
-    return localStorage.getItem(STORE);
-  } catch {
-    return null;
-  }
-}
-// ?lang=xx wins (handy for testing and sharing), then the saved choice,
-// then English.
-function choose() {
-  let wanted = null;
-  try {
-    wanted = new URLSearchParams(location.search).get("lang");
-  } catch {}
-  for (const code of [wanted, stored()])
-    if (code && Object.hasOwn(LANGS, code)) return code;
-  return "en";
-}
-
-export const lang = choose();
+// A supported language path (/fr) wins, then a legacy ?lang=, the saved
+// choice, the browser's preferences, then English; the address is replaced
+// with the language path (the loader has normally done it already).
+export const lang = typeof location === "undefined" ? "en" : startLang();
 if (typeof document !== "undefined") document.documentElement.lang = lang;
 
 // LONDON29: the map is fixed for the page's life, like the language:
 // ?map=london is Westminster at Christmas, ?map=paris (DC35) the Trocadéro
-// at Christmas, anything else Republic Square. A key may have a map's own
-// wording as "key@london" or "key@paris" in the same file; on that map t()
-// prefers it, so every place name follows the map without the callers
-// knowing. A map never borrows another map's wording, only the plain key.
+// at Christmas, ?map=yerevan Republic Square; an address without a valid
+// ?map= opens London (site-url.js DEFAULT_MAP). MAPS[0], Yerevan, owns the
+// plain keys: a key may have a map's own wording as "key@london" or
+// "key@paris" in the same file; on that map t() prefers it, so every place
+// name follows the map without the callers knowing. A map never borrows
+// another map's wording, only the plain key.
 // DC43: ?map=dubai is Downtown Dubai at sunset ("key@dubai").
-export const MAPS = ["yerevan", "london", "paris", "dubai"];
-function chooseMap() {
-  try {
-    const m = new URLSearchParams(location.search).get("map");
-    return MAPS.includes(m) ? m : MAPS[0];
-  } catch {
-    return MAPS[0];
-  }
-}
-export const map = typeof location === "undefined" ? MAPS[0] : chooseMap();
+export const map = pageMap();
 if (typeof document !== "undefined") document.documentElement.dataset.map = map;
 const SUFFIX = map === MAPS[0] ? "" : "@" + map;
 
@@ -107,25 +80,15 @@ export const has = (id) => {
   return find(id.slice(0, dot), id.slice(dot + 1)) !== undefined;
 };
 
-// Saves the choice and reloads the same address, so a room link survives.
-// A ?lang= in the address is updated too, or it would win over the choice
-// (and carries it when storage is blocked). An unchanged address reloads:
-// location.replace() to the same URL with a #hash only scrolls.
+// A manual choice: saved, then the same address on the language's path
+// (/fr?map=paris&room=...#hash), so the map, a room link, every other
+// parameter and the hash survive. Replaces the history entry like a reload.
 export function setLang(code) {
-  if (!Object.hasOwn(LANGS, code) || code === lang) return;
+  if (!isLang(code) || code === lang) return;
   try {
-    localStorage.setItem(STORE, code);
+    localStorage.setItem(LANG_STORE, code);
   } catch {}
-  let url = location.href;
-  try {
-    const u = new URL(location.href);
-    if (u.searchParams.has("lang") || stored() !== code) {
-      u.searchParams.set("lang", code);
-      url = u.href;
-    }
-  } catch {}
-  if (url === location.href) location.reload();
-  else location.replace(url);
+  location.replace(langHref(location.href, code));
 }
 
 // Static markup: data-i18n="scope.key" sets textContent, data-i18n-html sets

@@ -43,6 +43,7 @@
       </div>
     </div>
     <!-- PLAYER-21 CORE: the loader's strings from locales/*/shell.json (vite.config.js). -->
+    <!--dc-site-url-->
     <!--dc-loader-l10n-->
     <script>
       // header, main and footer start inert in the markup, so nothing behind
@@ -58,9 +59,14 @@
           seen = 0,
           movedAt = t0,
           shown = ["loader_building"];
-        // PLAYER-21 CORE: the language as i18n.js picks it (?lang=, then the
-        // saved choice, then English), and the strings vite.config.js put in
-        // the page. Messages are kept as keys so shell.js can redraw them.
+        // PLAYER-21 CORE / LANG-URL: the language and map as i18n.js picks
+        // them, from the same site-url.js rules (window.__dcSite, inlined by
+        // vite.config.js): a language path (/fr) wins, then a legacy ?lang=,
+        // the saved choice, the browser's languages, then English; no valid
+        // ?map= is London. startLang() also replaces the address with its
+        // language path before any module reads it. The strings are the ones
+        // vite.config.js put in the page; messages are kept as keys so
+        // shell.js can redraw them.
         var EN = {
             loader_building: "Building the square…",
             loader_loading: "Loading stone, streets and the dinosaur…",
@@ -74,18 +80,21 @@
           dict = {},
           code = null;
         try { dict = JSON.parse(document.getElementById("dc-loader-l10n").textContent); } catch (e) {}
-        try { code = new URLSearchParams(location.search).get("lang"); } catch (e) {}
-        try { if (!(code && dict[code])) code = localStorage.getItem("dc-lang"); } catch (e) {}
-        if (!(code && dict[code])) code = "en";
-        // LONDON29 / DC35: ?map=london or ?map=paris takes the "key@<map>"
-        // wording first (the list matches i18n.js MAPS).
-        var mapId = "yerevan";
+        var site = window.__dcSite,
+          mapId = "london",
+          baseMap = "yerevan";
         try {
-          var m = new URLSearchParams(location.search).get("map");
-          if (m === "london" || m === "paris" || m === "dubai") mapId = m;
+          if (site) {
+            code = site.startLang();
+            mapId = site.pageMap();
+            baseMap = site.MAPS[0];
+          }
         } catch (e) {}
+        if (!(code && dict[code])) code = "en";
+        // LONDON29 / DC35: a map other than Yerevan (MAPS[0], the plain keys)
+        // takes its "key@<map>" wording first, as in i18n.js.
         document.documentElement.setAttribute("data-map", mapId);
-        var suffix = mapId === "yerevan" ? "" : "@" + mapId;
+        var suffix = mapId === baseMap ? "" : "@" + mapId;
         function pick(c, key) {
           var v = dict[c] && dict[c][key];
           return typeof v === "string" && v !== "" ? v : null;
@@ -201,10 +210,7 @@
         <span id="locations-h" data-i18n="shell.location_label">LOCATION</span
         ><button type="button" class="rail-step" data-step="-1" tabindex="-1" aria-hidden="true">‹</button
         ><div id="locations" role="group" aria-labelledby="locations-h">
-          <button type="button" data-city="yerevan" aria-pressed="true" data-i18n-attr="aria-label:shell.city_yerevan_aria"
-            ><span class="city-txt"><small class="city-country" data-i18n="shell.city_yerevan_country">Armenia</small
-            ><b class="city-name" data-i18n="shell.city_yerevan">Yerevan</b></span></button
-          ><button type="button" data-city="london" aria-pressed="false" data-i18n-attr="aria-label:shell.city_london_aria"
+          <button type="button" data-city="london" aria-pressed="false" data-i18n-attr="aria-label:shell.city_london_aria"
             ><span class="city-txt"><small class="city-country" data-i18n="shell.city_london_country">United Kingdom</small
             ><b class="city-name" data-i18n="shell.city_london">London</b></span></button
           ><button type="button" data-city="paris" aria-pressed="false" data-i18n-attr="aria-label:shell.city_paris_aria"
@@ -212,11 +218,27 @@
             ><b class="city-name" data-i18n="shell.city_paris">Paris</b></span></button
           ><button type="button" data-city="dubai" aria-pressed="false" data-i18n-attr="aria-label:shell.city_dubai_aria"
             ><span class="city-txt"><small class="city-country" data-i18n="shell.city_dubai_country">UAE</small
-            ><b class="city-name" data-i18n="shell.city_dubai">Dubai</b></span></button>
+            ><b class="city-name" data-i18n="shell.city_dubai">Dubai</b></span></button
+          ><button type="button" data-city="yerevan" aria-pressed="true" data-i18n-attr="aria-label:shell.city_yerevan_aria"
+            ><span class="city-txt"><small class="city-country" data-i18n="shell.city_yerevan_country">Armenia</small
+            ><b class="city-name" data-i18n="shell.city_yerevan">Yerevan</b></span></button>
         </div
         ><button type="button" class="rail-step" data-step="1" tabindex="-1" aria-hidden="true">›</button>
       </nav>
-      <span class="tagline" data-i18n="shell.header_tagline">ARENA CONTROL</span>
+      <!-- Request 25: the header's right column, the tag line (wide desktops
+           only) and the language. PLAYER-21 CORE: shell.js fills #lang and
+           wires it. Closed, it shows a globe and the language's code (CSS,
+           from the page's lang); the native menu lists the full names. -->
+      <div class="head-end">
+        <span class="tagline" data-i18n="shell.header_tagline">ARENA CONTROL</span>
+        <span class="lang-pick">
+          <label for="lang"
+            ><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.4" /><path d="M1.8 8h12.4M8 1.7c-3.4 3.6-3.4 9 0 12.6M8 1.7c3.4 3.6 3.4 9 0 12.6" fill="none" stroke="currentColor" stroke-width="1.2" /></svg
+            ><span class="vh" data-i18n="shell.language">Language</span></label
+          ><span class="lang-code" aria-hidden="true"></span
+          ><select id="lang" data-i18n-attr="title:shell.language"><option value="en" lang="en" selected>English</option></select>
+        </span>
+      </div>
     </header>
     <main inert>
       <section id="view" aria-label="Republic Square arena" data-i18n-attr="aria-label:shell.view_label">
@@ -317,15 +339,9 @@
       </section>
       <aside>
         <div class="aside-top">
-          <!-- DC31: the scene, a small caption beside the language. -->
+          <!-- DC31: the scene, a small caption (the language moved to the
+               header, Request 25). -->
           <div class="eyebrow" data-i18n="shell.eyebrow">Republic Square</div>
-          <!-- PLAYER-21 CORE: language, filled and wired by shell.js. -->
-          <span class="lang-pick">
-            <label for="lang" data-i18n-attr="title:shell.language"
-              ><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.4" /><path d="M1.8 8h12.4M8 1.7c-3.4 3.6-3.4 9 0 12.6M8 1.7c3.4 3.6 3.4 9 0 12.6" fill="none" stroke="currentColor" stroke-width="1.2" /></svg
-              ><span class="vh" data-i18n="shell.language">Language</span></label
-            ><select id="lang"><option value="en" lang="en" selected>English</option></select>
-          </span>
         </div>
         <h1><b class="h1-fit" data-i18n-html="shell.heading_html">Republic <br />Square<span>.</span></b></h1>
         <p class="intro" data-i18n="shell.intro">
@@ -422,8 +438,25 @@
           <p class="map-paris" data-i18n-html="shell.guide_seine_html"><b>Paris:</b> the Seine runs through the arena under the Pont d'Iéna.</p>
           <p class="map-dubai" data-i18n-html="shell.guide_lake_html"><b>Dubai:</b> Burj Lake fills the middle of the arena. On the promenade facing the water, Space dives the dinosaur over the rail and it swims; near the edge, Space jumps it back out. The crews keep to dry land: round the promenade or across the bridge between the mall and the souk.</p>
         </details>
+        <!-- About: a short popup beside the Field guide (shell.js opens it). -->
+        <button type="button" id="about-open" aria-haspopup="dialog" aria-controls="about" data-i18n="shell.about">About</button>
       </aside>
     </main>
+    <dialog id="about" aria-labelledby="about-h">
+      <h2 id="about-h" data-i18n="shell.about_title">About Dino City</h2>
+      <p data-i18n="shell.about_body">
+        Dino City is a fun game created with AI to show what OpenAI Astra 6.3
+        and Claude Opus 5.5 could do in late 2026.
+      </p>
+      <p data-i18n-html="shell.about_more_html">
+        More information about me at
+        <a href="https://artur-ampilogov.com/" target="_blank" rel="noopener">https://artur-ampilogov.com</a>.
+      </p>
+      <p data-i18n="shell.about_signature">Artur Ampilogov</p>
+      <form method="dialog">
+        <button class="primary" id="about-close" data-i18n="shell.about_close">Close</button>
+      </form>
+    </dialog>
     <footer inert>
       <span data-i18n-html="shell.footer_ops_html">DC &nbsp;/&nbsp; FIELD OPERATIONS</span
       ><span data-i18n-html="shell.footer_square_html">01 &nbsp; REPUBLIC SQUARE</span

@@ -123,5 +123,11 @@
   "guide_lake_html": "<b>Dubái:</b> el lago Burj ocupa el centro de la arena. En el paseo, mirando al agua, Espacio hace que el dinosaurio salte la barandilla y nade; cerca del borde, Espacio lo saca de un salto. Los equipos van por tierra firme: rodean el paseo o cruzan el puente entre el centro comercial y el zoco.",
   "city_dubai": "Dubái",
   "city_dubai_country": "EAU",
-  "city_dubai_aria": "Emiratos Árabes Unidos, Dubái: Downtown al atardecer"
+  "city_dubai_aria": "Emiratos Árabes Unidos, Dubái: Downtown al atardecer",
+  "about": "Acerca de",
+  "about_title": "Acerca de Dino City",
+  "about_close": "Cerrar",
+  "about_body": "Dino City es un juego divertido creado con IA para mostrar lo que OpenAI Astra 6.3 y Claude Opus 5.5 podían hacer a finales de 2026.",
+  "about_more_html": "Más información sobre mí en <a href=\"https://artur-ampilogov.com/\" target=\"_blank\" rel=\"noopener\">https://artur-ampilogov.com</a>.",
+  "about_signature": "Artur Ampilogov"
 }

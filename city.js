@@ -1,4 +1,5 @@
 import * as T from "three";
+import { pageMap } from "./site-url.js"; // LANG-URL: ?map=, London by default
 import yerevanData from "./map-data.json";
 import londonData from "./london-map.json";
 import parisData from "./paris-map.json";
@@ -14,19 +15,16 @@ import { installRadialHaze, shadeCity, shadeGround } from "./shading.js";
 // takes in both parks (Shahumyan garden SW, the khachkar park E) and some
 // 360 buildings with the streets between them.
 // DC43 WORLD: Downtown Dubai is drawn to a 300 m round.
-export const DUBAI =
-  typeof location !== "undefined" && new URLSearchParams(location.search).get("map") === "dubai";
+export const DUBAI = pageMap() === "dubai";
 export const PLAY_RADIUS = DUBAI ? 300 : 450;
 // LONDON29 WORLD: ?map=london swaps the OSM extract for the warped
 // Westminster one (tools/london_map.py) and keeps the same machinery, so
 // London blocks crack, fall and draw in the one batch like Yerevan's.
-export const LONDON =
-  typeof location !== "undefined" && new URLSearchParams(location.search).get("map") === "london";
+export const LONDON = pageMap() === "london";
 // PARIS DC35 WORLD: ?map=paris swaps in the rotated, compressed Paris
 // extract (tools/paris_map.py: Trocadero to the Eiffel Tower along +x, the
 // Seine straightened to x 60..150) and its Haussmann blocks.
-export const PARIS =
-  typeof location !== "undefined" && new URLSearchParams(location.search).get("map") === "paris";
+export const PARIS = pageMap() === "paris";
 // DC32 PARKS: London's map is tidied once before anything reads it (the
 // gardens london-city.js redraws, duplicate lawns, the Queen's Walk kept
 // free of carriageway), and Jubilee Gardens' mounds lift the feet.

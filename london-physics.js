@@ -3,6 +3,7 @@
 // Request 23); game.js runs them on the host and sends the results in the
 // snapshot (state.d.swimDepth, state.eyeAngle).
 import { inLake, lake as dubaiLake, BRIDGE as DUBAI_BRIDGE } from "./dubai-layout.js";
+import { pageMap, MAPS } from "./site-url.js"; // LANG-URL: ?map=, London by default
 //
 // Contract coordinates: x east, z south, metres (compressed), land y = 0.
 // The Thames runs straight north-south between x = 60 and x = 150 for every
@@ -13,25 +14,19 @@ import { inLake, lake as dubaiLake, BRIDGE as DUBAI_BRIDGE } from "./dubai-layou
 // cross on the bridge deck only. The London Eye's hub is (153, 41, -45), its
 // axis along X, radius 39, so the lowest rim point is at y = 2.
 
-export const LONDON =
-  typeof location !== "undefined" &&
-  new URLSearchParams(location.search).get("map") === "london";
+export const LONDON = pageMap() === "london";
 // Paris DC35 CORE: ?map=paris shares the river, bridge and swimming rules
 // (the Seine at the same place as the Thames, Pont d'Iéna on the deck band);
 // the London Eye stays London only.
-export const PARIS =
-  typeof location !== "undefined" &&
-  new URLSearchParams(location.search).get("map") === "paris";
+export const PARIS = pageMap() === "paris";
 export const RIVER_MAP = LONDON || PARIS;
 // DC43 GAME: ?map=dubai has no river. Burj Lake is a fixed low blocker
 // every land body keeps out of; the bridge band x 110..128 between the Mall
 // and the Souk is open deck. DC51 WATER: the dinosaur on foot jumps in, swims
 // and jumps out (jumpIn, jumpOut, lakeSwimOk below).
-export const DUBAI =
-  typeof location !== "undefined" &&
-  new URLSearchParams(location.search).get("map") === "dubai";
+export const DUBAI = pageMap() === "dubai";
 export const MAP = LONDON ? "london" : PARIS ? "paris" : DUBAI ? "dubai" : "yerevan";
-export const MAPS = ["yerevan", "london", "paris", "dubai"];
+export { MAPS };
 // The Dubai spawn: west of the lake by the Opera, facing north-east.
 export const DUBAI_SPAWN = { x: -137, z: 62, a: 2.25 };
 // DC43 BANKFIX: city.js registers the lake's low slabs (name "Burj Lake") in

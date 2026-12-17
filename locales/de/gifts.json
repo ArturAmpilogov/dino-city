@@ -1,7 +1,0 @@
-{
-  "dash": "SPRINT",
-  "bubble": "BLASEN-STAMPFER",
-  "pill": "{power} {time} s",
-  "gotDash": "Überraschungsgeschenk geöffnet: Sprint für {time} Sekunden",
-  "gotBubble": "Überraschungsgeschenk geöffnet: Stampfen reicht {time} Sekunden weiter"
-}

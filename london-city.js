@@ -10,13 +10,13 @@
 // the far skyline ring, the rain and the dusk sky. Sources and dates are in
 // review/london-WORLD.md.
 import * as T from "three";
+import { pageMap } from "./site-url.js"; // LANG-URL: ?map=, London by default
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { prepare } from "./footprint.js";
 import londonData from "./london-map.json";
 import { buildFestive, nearFestive } from "./london-festive.js";
 
-export const LONDON =
-  typeof location !== "undefined" && new URLSearchParams(location.search).get("map") === "london";
+export const LONDON = pageMap() === "london";
 
 // Hero footprints (the builders draw them; these only collide). Boxes in
 // game metres [x0, x1, z0, z1, height]; the Victoria Memorial is a disc.

@@ -1,4 +1,5 @@
 import * as T from "three";
+import { pageMap } from "./site-url.js"; // LANG-URL: ?map=, London by default
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { addSnow } from "./shading.js";
 import { PARK_TREES, inPark } from "./parks.js";
@@ -6,10 +7,10 @@ import mapData from "./map-data.json";
 import { prepare, near } from "./footprint.js";
 // LONDON29 WORLD: London trees are the bare planes alone, no Yerevan park
 // rows, snow or LED strings (no evidence for them; Request 23).
-const LONDON = typeof location !== "undefined" && new URLSearchParams(location.search).get("map") === "london";
+const LONDON = pageMap() === "london";
 // DC35 PARKFIX: Paris keeps its own trees; the Yerevan park rows and park
 // exclusions (parks.js coordinates) would stand on the Trocadero ice rink.
-const PARIS = typeof location !== "undefined" && new URLSearchParams(location.search).get("map") === "paris";
+const PARIS = pageMap() === "paris";
 
 const SKIP_DRAW = 1e9;
 // A small solid bark square in the twig atlas's top-left corner: the far

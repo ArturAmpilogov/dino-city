@@ -1,6 +1,7 @@
 import { t } from "./i18n.js"; // PLAYER-21 WORLD
 import { translateAudio } from "./sound.js"; // PLAYER-21 WORLD: audio labels
 import { plantStreetTrees } from "./street-trees.js";
+import { pageMap } from "./site-url.js"; // LANG-URL: ?map=, London by default
 import { makeVeterinaryVan } from "./veterinary-van.js";
 import { createDemolition } from "./demolition.js";
 import { makeTyrannosaur, SLEEP_IMPACT } from "./dinosaur.js";
@@ -33,7 +34,7 @@ import { buildTraffic as buildDubaiTraffic } from "./dubai-traffic.js";
 import { batchStatic as batchDubaiStatic } from "./dubai-batch.js";
 const DUBAI =
   cityGround.DUBAI ??
-  (typeof location !== "undefined" && new URLSearchParams(location.search).get("map") === "dubai");
+  (pageMap() === "dubai");
 // Any map that is not Yerevan: no Yerevan searchlights, New Year tree,
 // street life, park trees or parked cars.
 const FOREIGN = RIVER_MAP || DUBAI;

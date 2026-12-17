@@ -7,7 +7,7 @@
 //   node tools/check-locales.mjs --root <dir>  check another checkout
 //
 // Errors (exit 1):
-//   - a language folder or a scope file missing in one of the six languages
+//   - a language folder or a scope file missing in one of the five languages
 //   - a file that is not UTF-8 (or has a BOM), not JSON, or not a flat
 //     object of strings
 //   - a scope or file name that is not lowercase, a key carrying its scope
@@ -33,7 +33,8 @@ import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { join, relative, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const LANGS = ["en", "ru", "hy", "fr", "es", "de"];
+// The supported languages (site-url.js LANGS; German was removed).
+const LANGS = ["en", "ru", "hy", "fr", "es"];
 const BASE = "en";
 
 const args = process.argv.slice(2);

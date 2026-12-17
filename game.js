@@ -3084,6 +3084,9 @@ async function openPeer(hostId) {
     if (gen !== generation) return;
     if (!hostId) {
       const u = new URL(location.href);
+      // LANG-URL: the invite names its map explicitly (and keeps the
+      // language path), so every client opens the same city.
+      u.searchParams.set("map", london.MAP);
       u.searchParams.set("room", id);
       history.replaceState(null, "", u);
       waiting(roomStatus());
@@ -3441,8 +3444,9 @@ function switchMap(map, hostId) {
   if (switching || !london.MAPS.includes(map)) return;
   switching = true;
   const u = new URL(location.href);
-  if (map !== "yerevan") u.searchParams.set("map", map);
-  else u.searchParams.delete("map");
+  // LANG-URL: always explicit (an address without ?map opens London); the
+  // language path and the other parameters stay as they are.
+  u.searchParams.set("map", map);
   u.searchParams.set("room", hostId);
   el("status").textContent = t("game.joining");
   location.replace(u.href);

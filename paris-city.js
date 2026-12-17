@@ -12,12 +12,12 @@
 // cast-iron lanterns and green benches. Sources and dates are in
 // review/paris-WORLD.md.
 import * as T from "three";
+import { pageMap } from "./site-url.js"; // LANG-URL: ?map=, London by default
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { buildDepth } from "./paris-depth.js";
 import { buildCafe } from "./paris-cafe.js";
 
-export const PARIS =
-  typeof location !== "undefined" && new URLSearchParams(location.search).get("map") === "paris";
+export const PARIS = pageMap() === "paris";
 
 // The Champ de Mars as drawn here, game metres.
 const CHAMP = { x0: 272, x1: 452, z0: -36, z1: 132 };

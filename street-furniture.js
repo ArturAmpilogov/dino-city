@@ -1,4 +1,5 @@
 import * as T from "three";
+import { pageMap } from "./site-url.js"; // LANG-URL: ?map=, London by default
 import { prepare, contains, near } from "./footprint.js";
 import { PARK_BENCHES, PARK_LAMPS, inPark } from "./parks.js";
 import { tidyLondonMap, nearSquare } from "./london-city.js";
@@ -6,14 +7,12 @@ import { tidyLondonMap, nearSquare } from "./london-city.js";
 // DC32 PARKS: London only. The map is tidied before any lookup (no
 // carriageway, markings, kerbs or street lamps on the Queen's Walk or in
 // the redrawn gardens); idempotent, and a no-op for Yerevan.
-const LONDON_MAP =
-  typeof location !== "undefined" && new URLSearchParams(location.search).get("map") === "london";
+const LONDON_MAP = pageMap() === "london";
 // DC35 PARKFIX: Paris drops every Yerevan-specific layout: the parks.js
 // benches and lamps (they stood on the Trocadero ice rink), the park
 // exclusions, Republic Square's oval and fountain forecourt, and the opening
 // scene clearing. OSM-driven markings, kerbs, lamps and strip benches stay.
-const PARIS_MAP =
-  typeof location !== "undefined" && new URLSearchParams(location.search).get("map") === "paris";
+const PARIS_MAP = pageMap() === "paris";
 const YEREVAN_PARK = !PARIS_MAP;
 const parkAt = (x, z, margin) => YEREVAN_PARK && inPark(x, z, margin);
 

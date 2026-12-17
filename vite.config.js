@@ -26,16 +26,33 @@ function loaderStrings() {
   return out;
 }
 
+// LANG-URL: site-url.js is the one source of the language and map rules.
+// The game imports it as a module; the loader, which runs before any module,
+// gets the same file inlined as a classic script exposing window.__dcSite.
+// The file keeps to top-level `export const` / `export function` (see its
+// header), so dropping the keyword is enough to make it a plain script.
+function siteUrlScript() {
+  const src = readFileSync(new URL("./site-url.js", import.meta.url), "utf8");
+  const names = [...src.matchAll(/^export (?:const|function) (\w+)/gm)].map((m) => m[1]);
+  if (/^\s*(import|export)\b(?! (?:const|function) )/m.test(src))
+    throw new Error("site-url.js must use only top-level export const/function and no imports");
+  const body = src.replace(/^export (const|function) /gm, "$1 ");
+  const js = `window.__dcSite = (function () {\n${body}\nreturn { ${names.join(", ")} };\n})();`;
+  return `<script>${js.replace(/<\//g, "<\\/")}</script>`;
+}
+
 export default {
   plugins: [
     {
       name: "dc-loader-l10n",
       transformIndexHtml(html) {
         const json = JSON.stringify(loaderStrings()).replace(/</g, "\\u003c");
-        return html.replace(
-          "<!--dc-loader-l10n-->",
-          `<script type="application/json" id="dc-loader-l10n">${json}</script>`,
-        );
+        return html
+          .replace("<!--dc-site-url-->", siteUrlScript)
+          .replace(
+            "<!--dc-loader-l10n-->",
+            `<script type="application/json" id="dc-loader-l10n">${json}</script>`,
+          );
       },
     },
   ],

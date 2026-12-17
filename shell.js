@@ -2,6 +2,7 @@
 // locales/<lang>/shell.json) and runs the lobby's language picker. Loaded
 // before game.js, so the page is in its language before the game draws.
 import { LANGS, MAPS, lang, localize, map, setLang, t } from "./i18n.js";
+import { MAP_ORDER } from "./site-url.js";
 
 localize(document);
 
@@ -25,9 +26,10 @@ document.title = t("shell.title");
 
 // LONDON29 / UX30 CHOICE / DC31 LOCATION: the destination rail in the
 // header. The map is fixed for the page's life (i18n.js reads ?map=), so
-// picking one reloads the same address with ?map=<city>, or without ?map
-// for the first (Republic Square); the language, the solo role, the room
-// size and anything else in the address carry over. PLACES is the one list
+// picking one reloads the same address with an explicit ?map=<city> (Yerevan
+// included: an address without ?map opens London, site-url.js); the
+// language path, the solo role, the room size and the other parameters
+// carry over. PLACES is the one list
 // of destinations: a city in MAPS gets a button here (made from its
 // shell.city_<id>, _country and _aria strings when index.html has none) and its
 // small landmark icon. The hidden #map select stays as a compatibility
@@ -49,7 +51,14 @@ const ICON = {
   // Any later destination until it has its own: a map pin.
   pin: '<path d="M12 21s-6-5.6-6-10.5a6 6 0 0 1 12 0C18 15.4 12 21 12 21Z"/><circle cx="12" cy="10.5" r="2.2"/>',
 };
-const PLACES = MAPS.map((id) => ({ id, icon: ICON[id] ?? ICON.pin }));
+// Presentation order (London, Paris, Dubai, Yerevan, site-url.js MAP_ORDER):
+// London is the default map; MAPS[0], Yerevan, keeps the plain translation
+// keys in i18n.js but is shown last. index.html lists its static buttons in
+// this same order.
+const PLACES = MAP_ORDER.filter((id) => MAPS.includes(id)).map((id) => ({
+  id,
+  icon: ICON[id] ?? ICON.pin,
+}));
 const mapPick = document.getElementById("map"),
   rail = document.getElementById("destinations"),
   places = document.getElementById("locations");
@@ -80,11 +89,15 @@ const cities = places
       return b;
     })
   : [];
+// Keep DOM (Tab) order equal to PLACES (arrow/Home/End) order even if the
+// static markup ever drifts; a no-op when index.html already matches.
+if (places && cities.some((b, i) => b.previousElementSibling !== (cities[i - 1] ?? null)))
+  places.append(...cities);
 const roomOpen = () =>
   new URLSearchParams(location.search).has("room") ||
   document.getElementById("room")?.hidden === false;
 function goMap(next) {
-  next = MAPS.includes(next) ? next : MAPS[0];
+  if (!MAPS.includes(next)) return false;
   if (next === map || roomOpen()) return false;
   if ((document.body.dataset.phase ?? "preview") !== "preview")
     try {
@@ -92,8 +105,7 @@ function goMap(next) {
     } catch {}
   keepChoices();
   const u = new URL(location.href);
-  if (next === MAPS[0]) u.searchParams.delete("map");
-  else u.searchParams.set("map", next);
+  u.searchParams.set("map", next);
   u.searchParams.delete("room");
   u.hash = "";
   location.replace(u.href);
@@ -134,6 +146,7 @@ function railEdges() {
           ? "start"
           : "both";
 }
+let railTouched = false;
 if (rail && places) {
   for (const step of rail.querySelectorAll(".rail-step"))
     step.addEventListener("click", () =>
@@ -143,12 +156,47 @@ if (rail && places) {
       }),
     );
   places.addEventListener("scroll", railEdges, { passive: true });
-  new ResizeObserver(railEdges).observe(places);
-  new MutationObserver(railEdges).observe(places, { childList: true });
-  const here = cities.find((b) => b.dataset.city === map);
-  if (here)
-    places.scrollLeft =
-      here.offsetLeft - (places.clientWidth - here.offsetWidth) / 2;
+  // Any touch, wheel, key, focus or arrow on the rail is the player's: from
+  // then on only the edges follow, never the start-up reveal.
+  for (const type of ["pointerdown", "touchstart", "wheel", "keydown", "focusin"])
+    rail.addEventListener(type, () => (railTouched = true), { passive: true });
+  const settle = () => revealHere();
+  const ro = new ResizeObserver(settle);
+  ro.observe(places);
+  for (const b of cities) ro.observe(b);
+  new MutationObserver(settle).observe(places, { childList: true });
+  revealHere();
+  requestAnimationFrame(settle);
+  document.fonts?.ready.then(settle, () => {});
+  addEventListener("load", settle, { once: true });
+}
+// The current city starts fully in view. Showing or hiding a step arrow
+// changes the rail's width, so the edges are set first, the city centred
+// (a centre snap point, or clamped to either end, so scroll-snap keeps it),
+// and both repeated until neither changes. Re-run as layout settles (fonts,
+// resize, the room lock) until the player first uses the rail.
+function revealHere() {
+  if (!rail || !places) return;
+  const here = cities.find((b) => b.dataset.city === map && !b.hidden);
+  if (railTouched || !here) return railEdges();
+  for (let i = 0; i < 4; i++) {
+    const was = rail.dataset.more;
+    railEdges();
+    const box = places.getBoundingClientRect(),
+      r = here.getBoundingClientRect(),
+      max = places.scrollWidth - places.clientWidth,
+      want = Math.round(
+        Math.max(
+          0,
+          Math.min(
+            max,
+            places.scrollLeft + r.left - box.left - (places.clientWidth - r.width) / 2,
+          ),
+        ),
+      );
+    if (rail.dataset.more === was && Math.abs(want - places.scrollLeft) <= 1) return;
+    places.scrollTo({ left: want, behavior: "instant" });
+  }
   railEdges();
 }
 function lockMap() {
@@ -160,7 +208,7 @@ function lockMap() {
     if (locked) b.setAttribute("aria-disabled", "true");
     else b.removeAttribute("aria-disabled");
   }
-  railEdges();
+  revealHere();
   const note = document.getElementById("map-note");
   if (note)
     note.textContent = t(locked ? "shell.map_locked" : "shell.map_note");
@@ -215,4 +263,34 @@ if (pick) {
     keepChoices();
     setLang(code);
   });
+}
+
+// About: a modal popup opened from the lobby. The browser's <dialog> gives
+// Escape and the focus trap; Close is a method="dialog" submit; a tap on the
+// backdrop closes it too. Focus always returns to About on close.
+{
+  const opener = document.getElementById("about-open"),
+    about = document.getElementById("about");
+  if (opener && about && typeof about.showModal === "function") {
+    opener.addEventListener("click", () => {
+      if (about.open) return;
+      about.showModal();
+      document.getElementById("about-close")?.focus();
+    });
+    about.addEventListener("close", () => opener.focus());
+    // Keys pressed inside the open dialog must not reach the game's window
+    // shortcuts (M in ui.js, R in arena.js, moves in game.js), which all
+    // listen in the bubble phase. Stop propagation only: no preventDefault,
+    // so native Escape, Tab and Enter keep working. Window capture listeners
+    // (sound unlock, pointer mode) run before this and are unaffected, and
+    // keyup is left alone so game.js still releases any held key.
+    about.addEventListener("keydown", (e) => e.stopPropagation());
+    about.addEventListener("click", (e) => {
+      if (e.target !== about) return;
+      const r = about.getBoundingClientRect();
+      const inside =
+        e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      if (!inside) about.close();
+    });
+  } else if (opener) opener.hidden = true;
 }

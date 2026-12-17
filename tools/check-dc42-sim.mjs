@@ -59,7 +59,8 @@ async function run(browser, map, id, building) {
   page.setDefaultTimeout(90000);
   page.on("pageerror", (e) => check(false, `${id}: page error`, e.message));
   await page.routeWebSocket(/.*/, () => {}).catch(() => {});
-  await page.goto(`${base}?${map ? "map=" + map + "&" : ""}lang=en`);
+  // LANG-URL: no ?map now opens London, so Yerevan is named explicitly.
+  await page.goto(`${base}?map=${map === "" ? "yerevan" : map}&lang=en`);
   await page.waitForFunction(() => window.__game && !document.body.classList.contains("booting"));
   await page.selectOption("#role", "dino");
   await page.click("#play");

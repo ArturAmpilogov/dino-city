@@ -1974,35 +1974,7 @@ body:has(#pause-overlay:not([hidden])) #objective {
 .aside-top .eyebrow {
   min-width: 0;
 }
-.lang-pick {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-  flex: none;
-}
-.lang-pick label {
-  display: inline-flex;
-  margin: 0;
-  color: #aeb5a4;
-}
-.lang-pick svg {
-  width: 16px;
-  height: 16px;
-}
-aside #lang {
-  width: auto;
-  max-width: 11em;
-  min-height: 36px;
-  margin: 0;
-  padding: 6px 10px;
-  font: 700 13px Arial, sans-serif;
-}
-@media (pointer: coarse) {
-  aside #lang {
-    min-height: 44px;
-  }
-}
+/* The picker itself sits in the header (Request 25, after DC31 below). */
 .vh {
   position: absolute !important;
   width: 1px;
@@ -3028,13 +3000,14 @@ header .tagline {
   );
 }
 
-/* A narrower desktop: the tag line gives the rail its room. */
+/* A narrower desktop: the tag line gives the rail its room; the language
+   keeps a small right column (Request 25). */
 @media (max-width: 1100px) {
   header .tagline {
     display: none;
   }
   header {
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr) auto;
   }
   #destinations {
     justify-self: center;
@@ -3157,7 +3130,7 @@ header .tagline {
     padding-block: 0;
     padding-inline: max(12px, env(safe-area-inset-left))
       max(12px, env(safe-area-inset-right));
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr) auto;
     column-gap: 8px;
   }
   header .tagline {
@@ -3206,6 +3179,125 @@ header .tagline {
   }
   body:not(.playing, .full, .ended, .pseudo-full, .immersive-fallback) aside {
     max-height: calc(100svh - 48px);
+  }
+}
+
+/* ==== Request 25: the language picker, the header's right column beside
+   the rail. Closed it is a 44 px chip, a globe and the language's code
+   (from the page's lang, which i18n.js sets to the chosen language); the
+   native select covers the chip, invisible, so a tap or a click opens the
+   browser's own menu with the full names, and the keyboard and screen
+   readers get the plain select (shell.js names it Language). */
+header .head-end {
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+header .head-end .tagline {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+header .lang-pick {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  color: #e4e8dc;
+  background: #202924;
+  border: 1px solid #4d5649;
+  border-radius: 6px;
+  font:
+    700 12px/1 Arial,
+    Helvetica,
+    sans-serif;
+  letter-spacing: 0.4px;
+}
+header .lang-pick:hover {
+  border-color: var(--lime);
+}
+header .lang-pick:has(#lang:focus-visible) {
+  outline: 3px solid #f2f3e9;
+  outline-offset: 1px;
+}
+header .lang-pick label {
+  display: inline-flex;
+  margin: 0;
+  color: #aeb5a4;
+}
+header .lang-pick svg {
+  width: 16px;
+  height: 16px;
+}
+header .lang-code {
+  font: inherit;
+  letter-spacing: inherit;
+}
+header .lang-code:lang(en)::before { content: "EN"; }
+header .lang-code:lang(ru)::before { content: "RU"; }
+header .lang-code:lang(hy)::before { content: "HY"; }
+header .lang-code:lang(fr)::before { content: "FR"; }
+header .lang-code:lang(es)::before { content: "ES"; }
+header .lang-code:lang(de)::before { content: "DE"; }
+/* A small caret: it opens a menu. */
+header .lang-pick::after {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 1px;
+  border: solid #aeb5a4;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+/* The select over the whole chip. Its id outranks every bare "select"
+   size rule (width 100%, margins, min-heights); 16 px stops iOS zooming
+   in when it opens. It reaches over the chip's 1 px border too (inset -1px),
+   so its own hitbox is the chip's full 44 px, not the 42 px inside. */
+header #lang {
+  position: absolute;
+  inset: -1px;
+  box-sizing: border-box;
+  width: calc(100% + 2px);
+  height: calc(100% + 2px);
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  opacity: 0;
+  font-size: 16px;
+  cursor: pointer;
+}
+/* Phones: a tighter chip, so the rail keeps the most room. */
+@media (max-width: 740px), (max-height: 480px) and (orientation: landscape) {
+  header .lang-pick {
+    gap: 4px;
+    padding: 0 8px;
+  }
+}
+@media (max-width: 440px) and (orientation: portrait) {
+  header .lang-pick {
+    gap: 3px;
+    padding: 0 6px;
+    font-size: 11px;
+    letter-spacing: 0;
+  }
+  header .lang-pick svg {
+    width: 14px;
+    height: 14px;
+  }
+}
+@media (max-width: 400px) and (orientation: portrait) {
+  header .lang-pick::after {
+    display: none;
   }
 }
 
@@ -3450,6 +3542,56 @@ html:not([data-map="dubai"]) #lobby #how #map-lake-dubai {
 /* The Field guide stays reachable on short phones (it was hidden there). */
 aside > details {
   display: block;
+}
+/* About: a quiet button under the Field guide, reachable wherever the guide
+   is, and a small modal that fits portrait and short landscape phones. */
+#about-open {
+  display: block;
+  margin-top: 14px;
+}
+#about {
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  padding: 22px 24px 18px;
+  color: #f2f3e9;
+  background: #19201c;
+  border: 1px solid #566052;
+  border-top: 3px solid var(--lime);
+  border-radius: 3px;
+}
+#about::backdrop {
+  background: #0b0f0dc4;
+}
+#about h2 {
+  margin: 0 0 10px;
+  font-size: 22px;
+  letter-spacing: -0.03em;
+}
+#about p {
+  margin: 0 0 12px;
+}
+#about a {
+  color: var(--lime);
+}
+#about form {
+  margin: 0;
+}
+#about .primary {
+  width: 100%;
+  margin-top: 6px;
+}
+@media (max-height: 480px) {
+  #about {
+    padding: 14px 18px 12px;
+  }
+  #about h2 {
+    font-size: 18px;
+    margin-bottom: 6px;
+  }
+  #about p {
+    margin-bottom: 8px;
+  }
 }
 
 /* UX57-3: the preview's camera hint folds away when it would touch the
