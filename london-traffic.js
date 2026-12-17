@@ -17,9 +17,13 @@
 // within the camera's far plane are drawn, the nearest first.
 //
 // Traffic is visual only: it never blocks the game. It yields instead: a
-// vehicle brakes for the dinosaur, the crews' vehicles and the rollers in
-// its lane, backs off from one closing in, and is shoved back along its lane
-// rather than drawn inside one.
+// vehicle brakes progressively for the dinosaur, the crews' vehicles and the
+// rollers in its lane and stops short of them. It only ever drives forward,
+// never through the vehicle ahead or a blockage. One the dinosaur steps on
+// holds where it stands (bar a small bounded give, clear of the vehicle
+// behind), dips and rocks on its springs, then drives on once the dinosaur
+// has moved off or is clear above its roof. Braking dips the nose, flares
+// the brake lights on the wet road and, when hard, throws a little spray.
 //
 // buildTraffic(scene, mobile) returns update(dt, camera, dino, vans, pairs):
 // dino and vans/pairs are Object3Ds (position, rotation.y, visible).
@@ -57,6 +61,19 @@ const CRUISE = { bus: 7.6, heritage: 6.8, cab: 8.6 };
 const HIDE_AT = 272;
 // Radius (m) of the sphere a vehicle at a route end must keep out of view.
 const END_SPHERE = 9;
+// Contact rules (m, m/s): the bumper-to-bumper gap kept in a queue, how far
+// short of a blockage a vehicle stops, the most a held vehicle gives
+// backwards in all and how fast, and how far the dinosaur's feet must be
+// above a roof to leave the vehicle free.
+const GAP = 1.5,
+  STOP = 0.4,
+  YIELD = 0.6,
+  YIELD_V = 1.2,
+  CLEAR = 0.6;
+// Obstacle points along a crew vehicle (m ahead of its origin): a sleigh's
+// reaches out over its reindeer team.
+const VAN_REACH = [-2, 1.5],
+  SLEIGH_REACH = [-2, 1.5, 5, 8.5];
 
 // Samples the route as a smooth centre line every metre: straight runs with
 // a circular fillet at each bend.
@@ -402,7 +419,7 @@ function lettering(parts, f, u0, u1, v0, h, rnd, emis = LED, lift = L3) {
 // offside, three doors, route number and destination in amber LEDs front,
 // side and rear, LED headlamps and running lights, tall tail lamps, roof
 // hatches and panel seams that read from the high camera.
-const BUS = { len: 11.0, hw: 1.26, axles: [3.2, -2.6], r: 0.5, track: 1.0, hub: [0.85, 0.86, 0.88] };
+const BUS = { h: 4.36, len: 11.0, hw: 1.26, axles: [3.2, -2.6], r: 0.5, track: 1.0, hub: [0.85, 0.86, 0.88] };
 function busGeometry(mobile) {
   const L = BUS.len / 2,
     hw = BUS.hw,
@@ -579,7 +596,7 @@ function busGeometry(mobile) {
 // the upper deck, the open deck with its rail, seats and passengers in
 // winter coats and hats, a Christmas garland with baubles and warm bulbs,
 // the half-cab front with its radiator and round lamps.
-const HERITAGE = { len: 8.4, hw: 1.22, axles: [2.55, -2.35], r: 0.5, track: 0.95, hub: [0.72, 0.1, 0.08] };
+const HERITAGE = { h: 3.4, len: 8.4, hw: 1.22, axles: [2.55, -2.35], r: 0.5, track: 0.95, hub: [0.72, 0.1, 0.08] };
 function heritageGeometry(mobile) {
   const L = HERITAGE.len / 2,
     hw = HERITAGE.hw,
@@ -730,7 +747,7 @@ function heritageGeometry(mobile) {
 // with chrome trim, the sloping screen and rounded tail, door shut lines
 // and handles, mirrors, tinted glass with the driver and a fare in the back,
 // the lit amber TAXI sign, round headlamps in chrome rings, the grille.
-const CAB = { len: 4.58, hw: 0.97, axles: [1.45, -1.45], r: 0.34, track: 0.8, hub: [0.9, 0.9, 0.92] };
+const CAB = { h: 2.07, len: 4.58, hw: 0.97, axles: [1.45, -1.45], r: 0.34, track: 0.8, hub: [0.9, 0.9, 0.92] };
 function cabGeometry(mobile) {
   const L = CAB.len / 2,
     hw = CAB.hw,
@@ -1012,6 +1029,7 @@ export function buildTraffic(scene, mobile = false) {
     group.add(k.mesh);
   }
   const wheelCap = (KINDS.bus.cap + KINDS.heritage.cap + KINDS.cab.cap) * 4,
+    SPRAY_CAP = mobile ? 6 : 12,
     wheels = new T.InstancedMesh(wheelGeometry(mobile), material, wheelCap);
   wheels.instanceMatrix.setUsage(T.DynamicDrawUsage);
   wheels.frustumCulled = false;
@@ -1036,7 +1054,8 @@ export function buildTraffic(scene, mobile = false) {
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -2,
       }),
-      wheelCap / 2,
+      // Two lamp pools per drawn vehicle, and the tyre spray.
+      wheelCap / 2 + SPRAY_CAP,
     ),
     poolColor = new T.Color();
   pools.instanceMatrix.setUsage(T.DynamicDrawUsage);
@@ -1072,6 +1091,21 @@ export function buildTraffic(scene, mobile = false) {
       z: 0,
       a: 0,
       d: 0,
+      // Contact: whether held under the dinosaur, and the furthest point
+      // reached, which bounds the total give backwards to YIELD.
+      held: false,
+      reach: s,
+      // Springs (nose pitch, side roll, body dip, with their rates) and the
+      // brake-light flare and tyre spray, 0..1, with the spray's cooldown.
+      pitch: 0,
+      pitchV: 0,
+      tilt: 0,
+      tiltV: 0,
+      dip: 0,
+      dipV: 0,
+      flare: 0,
+      spray: 0,
+      sprayWait: 0,
     };
   };
   // Fill the lanes end to end so the bridge is busy from the first frame.
@@ -1090,14 +1124,16 @@ export function buildTraffic(scene, mobile = false) {
     m4 = new T.Matrix4(),
     q = new T.Quaternion(),
     qw = new T.Quaternion(),
+    qb = new T.Quaternion(),
     eu = new T.Euler(),
     pos = new T.Vector3(),
     scl = new T.Vector3(),
     obstacles = [];
 
   // Marks the stretches of each lane the obstacles stand in (lane half
-  // width 1.4 plus the obstacle's radius), as [from, to] in arc length.
-  function block(x, z, r) {
+  // width 1.4 plus the obstacle's radius), as [from, to, floor]: arc
+  // length, and the height (m) of the obstacle's underside above the road.
+  function block(x, z, r, floor) {
     const reach = r + 1.4,
       c0 = Math.floor((x - reach) / CELL),
       c1 = Math.floor((x + reach) / CELL),
@@ -1114,7 +1150,7 @@ export function buildTraffic(scene, mobile = false) {
           if (d >= reach) continue;
           const half = Math.sqrt(reach * reach - d * d),
             s = lane.ss[i];
-          lane.blocks.push(s - half, s + half);
+          lane.blocks.push(s - half, s + half, floor);
         }
       }
   }
@@ -1124,26 +1160,29 @@ export function buildTraffic(scene, mobile = false) {
       const { x, z } = dino.position,
         a = dino.rotation?.y ?? 0,
         fx = Math.sin(a),
-        fz = Math.cos(a);
+        fz = Math.cos(a),
+        // Its feet: once clear above a vehicle's roof, it no longer holds it.
+        y = Math.max(0, dino.position.y ?? 0);
       // Body, head and tail.
       obstacles.push(
-        [x, z, 3.8],
-        [x + fx * 4.8, z + fz * 4.8, 2.4],
-        [x - fx * 5.5, z - fz * 5.5, 2.6],
-        [x - fx * 9.5, z - fz * 9.5, 1.6],
+        [x, z, 3.8, y],
+        [x + fx * 4.8, z + fz * 4.8, 2.4, y],
+        [x - fx * 5.5, z - fz * 5.5, 2.6, y],
+        [x - fx * 9.5, z - fz * 9.5, 1.6, y],
       );
     }
-    // A crew's vehicle, and ahead of it the sleigh's reindeer team (to 8.5 m
-    // in front; the same cushion keeps traffic off a van's nose).
+    // A crew's vehicle; ahead of a sleigh, its reindeer team (to 8.5 m in
+    // front). Other crews' vehicles get no nose cushion, which would reach
+    // across into the next lane when they stand at an angle.
     for (const v of vans ?? [])
       if (v?.visible && v.position.y < 4) {
         const a = v.rotation.y,
           fx = Math.sin(a),
-          fz = Math.cos(a);
-        for (const k of [-2, 1.5, 5, 8.5])
-          obstacles.push([v.position.x + fx * k, v.position.z + fz * k, 1.9]);
+          fz = Math.cos(a),
+          reach = v.children?.some((c) => c.name === "santa-sleigh") ? SLEIGH_REACH : VAN_REACH;
+        for (const k of reach) obstacles.push([v.position.x + fx * k, v.position.z + fz * k, 1.9, 0]);
       }
-    for (const p of pairs ?? []) if (p?.position) obstacles.push([p.position.x, p.position.z, 2.4]);
+    for (const p of pairs ?? []) if (p?.position) obstacles.push([p.position.x, p.position.z, 2.4, 0]);
   }
 
   // Whether a route end is out of sight: past the far plane, or outside the
@@ -1156,56 +1195,109 @@ export function buildTraffic(scene, mobile = false) {
     endBall.center.set(x, 2, z);
     return !frustum.intersectsSphere(endBall);
   }
+  // The dinosaur steps on a car: it squats, rocks to one side and flares its
+  // brake lights, with a puff of spray (a bus, heavier, moves less). The side
+  // comes from the car itself, not the shared random stream peers replay.
+  function contact(car) {
+    const k = car.kind === "cab" ? 1 : 0.7;
+    car.dipV -= 0.9 * k;
+    car.tiltV += (car.route % 2 ? 1 : -1) * 0.4 * k;
+    car.pitchV += 0.12 * k;
+    car.flare = 1;
+    if (car.sprayWait <= 0) {
+      car.spray = 0.8;
+      car.sprayWait = 1.6;
+    }
+  }
+  // Damped springs: the nose dips under braking (and lifts a touch pulling
+  // away), a rock dies away, and the body sags while held. Hard braking
+  // flares the brake lights and, from speed, throws spray, at most every
+  // 1.6 s.
+  function springs(car, dt, v0) {
+    const decel = (v0 - car.v) / dt,
+      pitchTo = Math.max(-0.012, Math.min(0.03, decel * 0.0045)),
+      dipTo = car.held ? -0.05 : 0;
+    car.pitchV += ((pitchTo - car.pitch) * 70 - car.pitchV * 10) * dt;
+    car.pitch += car.pitchV * dt;
+    car.tiltV += (-car.tilt * 55 - car.tiltV * 4.5) * dt;
+    car.tilt += car.tiltV * dt;
+    car.dipV += ((dipTo - car.dip) * 80 - car.dipV * 7) * dt;
+    car.dip += car.dipV * dt;
+    car.flare = Math.max(0, car.flare - 1.6 * dt);
+    car.spray = Math.max(0, car.spray - 2.2 * dt);
+    car.sprayWait = Math.max(0, car.sprayWait - dt);
+    if (decel > 2.5) car.flare = Math.max(car.flare, Math.min(1, decel / 6));
+    if (decel > 4.5 && v0 > 3 && car.sprayWait <= 0) {
+      car.spray = 1;
+      car.sprayWait = 1.6;
+    }
+  }
   function step(lane, dt, camera, hideAt) {
     const cars = lane.cars,
       blocks = lane.blocks,
       n0 = lane.xs.length - 1,
       exitFree = unseen(lane.xs[n0], lane.zs[n0], camera, hideAt);
     // In view, the far end holds its traffic as at a red light.
-    if (!exitFree) blocks.push(lane.length - 0.5, lane.length + 20);
-    // Merge-free: blocks are pairs; for each car find the nearest ahead.
+    // (Its stop line, STOP short of the block, matches the exit clamp below.)
+    if (!exitFree) blocks.push(lane.length - 1 + STOP, lane.length + 20, 0);
+    // Front to back, so each car sees where its leader has moved to.
     for (let n = cars.length - 1; n >= 0; n--) {
       const car = cars[n],
         lead = cars[n + 1],
-        front = car.s + car.half;
+        follow = cars[n - 1],
+        rear = car.s - car.half,
+        front = car.s + car.half,
+        v0 = car.v;
       let gap = lead ? lead.s - lead.half - front : Infinity,
         leadV = lead ? lead.v : car.cruise,
-        inside = null;
-      for (let b = 0; b < blocks.length; b += 2) {
+        // The furthest the car's centre may go: short of the leader and of
+        // the nearest blockage ahead.
+        limit = lead ? lead.s - lead.half - car.half - GAP : Infinity,
+        held = false;
+      for (let b = 0; b < blocks.length; b += 3) {
         const b0 = blocks[b],
           b1 = blocks[b + 1];
-        if (b1 < car.s - car.half || b0 > front + 60) continue;
-        if (b0 <= front && b1 >= car.s - car.half) {
-          inside = inside ? [Math.min(inside[0], b0), Math.max(inside[1], b1)] : [b0, b1];
+        if (b1 < rear || b0 > front + 60) continue;
+        // Something clear above the roof (the dinosaur mid-leap) holds nothing.
+        if (blocks[b + 2] > car.spec.h + CLEAR) continue;
+        if (b0 <= front) {
+          // Overlapping: held when it stands on the car or over its nose;
+          // one over the tail only, the car drives away from.
+          if ((b0 + b1) / 2 > car.s - car.half * 0.5) held = true;
           continue;
         }
+        limit = Math.min(limit, b0 - STOP - car.half);
         if (b0 - front < gap) {
           gap = b0 - front;
           leadV = 0;
         }
       }
-      if (inside) {
-        // Shoved back out of the obstacle along the lane (or forward when
-        // it came from behind), no faster than 14 m/s.
-        const mid = (inside[0] + inside[1]) / 2,
-          want = mid > car.s ? inside[0] - car.half - 0.3 : inside[1] + car.half + 0.3,
-          lim = 14 * dt;
-        car.s += Math.max(-lim, Math.min(lim, want - car.s));
+      if (held) {
+        // Stepped on: hold, giving backwards at most YIELD from the furthest
+        // point reached, never past the lane's start or into the car behind.
+        if (!car.held) contact(car);
+        car.held = true;
+        const back = Math.max(car.half, car.reach - YIELD, follow ? follow.s + follow.half + car.half + GAP : -Infinity);
+        if (back < car.s) car.s = Math.max(back, car.s - YIELD_V * dt);
         car.v = 0;
+        springs(car, dt, v0);
         continue;
       }
-      // Car following: keep 2.5 m plus 1.1 s; brake hard for a stop.
+      car.held = false;
+      // Car following: keep 2.5 m plus 1.1 s, braking progressively, then
+      // a firm stop at the limit. Forward only: no backing up in a queue.
       const want = 2.5 + car.v * 1.1 + (car.v * (car.v - leadV)) / 6,
         free = 1 - Math.pow(car.v / car.cruise, 4),
         acc = 1.4 * (free - (want / Math.max(0.2, gap)) ** 2);
       car.v = Math.max(0, Math.min(car.cruise, car.v + Math.max(-7, acc) * dt));
-      // Backing away from something closing in.
-      if (gap < 1.2 && leadV === 0) car.v = -1.5;
-      let next = car.s + car.v * dt;
-      if (lead) next = Math.min(next, lead.s - lead.half - car.half - 1.5);
-      const follow = cars[n - 1];
-      if (follow) next = Math.max(next, follow.s + follow.half + car.half + 1.5);
-      car.s = Math.max(car.s - 3 * dt, next);
+      const next = Math.min(car.s + car.v * dt, limit);
+      if (next <= car.s) car.v = 0;
+      else {
+        if (next < car.s + car.v * dt) car.v = (next - car.s) / dt;
+        car.s = next;
+      }
+      car.reach = Math.max(car.reach, car.s);
+      springs(car, dt, v0);
     }
     // Leaving at the far end, only out of sight.
     const last = cars[cars.length - 1];
@@ -1241,7 +1333,7 @@ export function buildTraffic(scene, mobile = false) {
     frustum.setFromProjectionMatrix(viewProj);
     gather(dino, vans, pairs);
     for (const lane of lanes) lane.blocks.length = 0;
-    for (const [x, z, r] of obstacles) block(x, z, r);
+    for (const [x, z, r, floor] of obstacles) block(x, z, r, floor);
     if (dt > 0) for (const lane of lanes) step(lane, dt, camera, hideAt);
     // Draw the vehicles in view distance, nearest first when over capacity.
     for (const k of Object.values(KINDS)) {
@@ -1249,7 +1341,8 @@ export function buildTraffic(scene, mobile = false) {
       k.pick.length = 0;
     }
     let wn = 0,
-      pn = 0;
+      pn = 0,
+      sprays = 0;
     const fog = scene.fog,
       fogNear = fog?.near ?? 1e9,
       fogFar = fog?.far ?? 1e9;
@@ -1287,9 +1380,13 @@ export function buildTraffic(scene, mobile = false) {
           bx = mx - Math.sin(a) * ax,
           bz = mz - Math.cos(a) * ax;
         q.setFromAxisAngle(T.Object3D.DEFAULT_UP, a);
-        pos.set(bx, 0, bz);
+        // The body on its springs: pitched, rocked and dipped; the wheels
+        // and the lamp pools stay on the road.
+        eu.set(car.pitch, a, car.tilt, "YXZ");
+        qb.setFromEuler(eu);
+        pos.set(bx, car.dip, bz);
         scl.set(1, 1, 1);
-        m4.compose(pos, q, scl);
+        m4.compose(pos, qb, scl);
         kind.route.array[kind.n] = car.route;
         kind.mesh.setMatrixAt(kind.n++, m4);
         hub.setRGB(spec.hub[0], spec.hub[1], spec.hub[2]);
@@ -1322,7 +1419,21 @@ export function buildTraffic(scene, mobile = false) {
           scl.set(spec.hw * 1.8, 1, 2.6);
           m4.compose(pos, q, scl);
           pools.setMatrixAt(pn, m4);
-          pools.setColorAt(pn++, poolColor.setRGB(0.3 * fade, 0.015 * fade, 0.01 * fade));
+          // Brighter while the brake lights flare.
+          const brake = 1 + 2.4 * car.flare;
+          pools.setColorAt(pn++, poolColor.setRGB(0.3 * fade * brake, 0.015 * fade * brake, 0.01 * fade * brake));
+          // Tyre spray: a pale sheet behind the rear wheels, spreading as it
+          // fades.
+          if (car.spray > 0.02 && sprays < SPRAY_CAP && pn < pools.instanceMatrix.count) {
+            const k = car.spray,
+              lz = spec.axles[1] - ax - 0.9 - (1 - k) * 0.8;
+            pos.set(bx + sn * lz, 0.06, bz + cs * lz);
+            scl.set(spec.hw * (2.3 + (1 - k) * 0.8), 1, 1.6 + (1 - k) * 2.4);
+            m4.compose(pos, q, scl);
+            pools.setMatrixAt(pn, m4);
+            pools.setColorAt(pn++, poolColor.setRGB(0.2 * k * fade, 0.22 * k * fade, 0.25 * k * fade));
+            sprays++;
+          }
         }
       }
     }
