@@ -309,6 +309,29 @@ function buildBasin(O, Lt, poly) {
       put(O, CYL, x, g + 1.6, z, 0.07, 3.2, 0.07, 0, P.bronze, P.bronzeL);
       put(Lt, DOME, x, g + 3.2, z, 0.32, 0.42, 0.32, 0, L.prom);
       put(Lt, CYL, x, g + 3.15, z, 0.3, 0.12, 0.3, 0, L.prom, L.promD);
+      // R26 OBJECTS: finished lamp standards. A chamfered granite plinth,
+      // a fluted bronze base and collar, a bronze cap and finial over the
+      // lantern, and a warm ring of light at the plinth top.
+      put(O, BOX, x, g + 0.25, z, 0.46, 0.5, 0.46, PI / 4, P.granite, P.graniteT);
+      put(O, BOX, x, g + 0.53, z, 0.38, 0.06, 0.38, PI / 4, P.graniteT);
+      put(O, CYL, x, g + 0.85, z, 0.13, 0.6, 0.13, 0, P.bronze, P.bronzeL);
+      put(O, CYL, x, g + 2.55, z, 0.1, 0.08, 0.1, 0, P.bronzeL);
+      put(O, CYL, x, g + 3.05, z, 0.34, 0.05, 0.34, 0, P.bronzeL);
+      put(O, CONE, x, g + 3.72, z, 0.2, 0.22, 0.2, 0, P.bronze, P.bronzeL);
+      put(O, CYL, x, g + 3.92, z, 0.025, 0.2, 0.025, 0, P.bronzeL);
+      put(Lt, CYL, x, g + 0.58, z, 0.16, 0.025, 0.16, 0, L.under);
+    }
+    // R26 OBJECTS: low bronze-capped granite bollards with a lit band,
+    // midway between lamps, clear of the bridge
+    for (let k = 0; k + 1 < nl; k++) {
+      const t = (k + 1) / nl;
+      const x = ax + (bxp - ax) * t - nx * 2.0, z = az + (bzp - az) * t - nz * 2.0;
+      if (inPoly(x, z, poly)) continue;
+      if (x > BRIDGE.x0 - 4 && x < BRIDGE.x1 + 4 && z > BRIDGE.z0 - 4 && z < BRIDGE.z1 + 4) continue;
+      const g = Math.max(0, gy(x, z));
+      put(O, CYL, x, g + 0.4, z, 0.15, 0.8, 0.15, 0, P.granite, P.graniteT);
+      put(Lt, CYL, x, g + 0.68, z, 0.155, 0.05, 0.155, 0, L.prom, L.promD);
+      put(O, DOME, x, g + 0.8, z, 0.16, 0.07, 0.16, 0, P.bronzeL);
     }
   }
 }
@@ -1030,8 +1053,34 @@ function buildSouk(O, Lt, mobile) {
 }
 
 // ---------------------------------------------------------------- water
-function waterMaterial() {
+// R26 WATER: metres from the lake edge (to SHORE_MAX), baked once on the CPU
+// into a small single-channel map over the lake's bounding box. The water
+// shader reads it for the depth change into the shallow promenade shelf and
+// the broken lamp light along the edge. Generated in code, not an asset.
+const SHORE_MAX = 16, SHORE_RES = 128;
+function shoreMap(poly) {
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (let i = 0; i < poly.length; i += 2) {
+    x0 = Math.min(x0, poly[i]); x1 = Math.max(x1, poly[i]);
+    z0 = Math.min(z0, poly[i + 1]); z1 = Math.max(z1, poly[i + 1]);
+  }
+  const data = new Uint8Array(SHORE_RES * SHORE_RES * 4);
+  for (let j = 0; j < SHORE_RES; j++)
+    for (let i = 0; i < SHORE_RES; i++) {
+      const x = x0 + ((i + 0.5) / SHORE_RES) * (x1 - x0), z = z0 + ((j + 0.5) / SHORE_RES) * (z1 - z0);
+      const d = inPoly(x, z, poly) ? Math.min(1, edgeDist(x, z, poly) / SHORE_MAX) : 0;
+      data[(j * SHORE_RES + i) * 4] = Math.round(d * 255);
+      data[(j * SHORE_RES + i) * 4 + 3] = 255;
+    }
+  const tex = new T.DataTexture(data, SHORE_RES, SHORE_RES);
+  tex.magFilter = tex.minFilter = T.LinearFilter;
+  tex.needsUpdate = true;
+  return { tex, box: new T.Vector4(x0, z0, 1 / (x1 - x0), 1 / (z1 - z0)) };
+}
+
+function waterMaterial(poly) {
   const NC = 10;
+  const shore = shoreMap(poly);
   const u = T.UniformsUtils.merge([T.UniformsLib.fog]);
   Object.assign(u, {
     uTime: { value: 0 },
@@ -1039,8 +1088,12 @@ function waterMaterial() {
     uSkyHi: { value: rgb(0.36, 0.32, 0.58) },
     uSunDir: { value: new T.Vector3(-1, 0.1, 0.12).normalize() },
     uSunCol: { value: rgb(1.0, 0.62, 0.32) },
-    uDeep: { value: rgb(0.006, 0.105, 0.14) },
+    // R26 WATER: deeper turquoise in open water; a brighter sandy shelf
+    uDeep: { value: rgb(0.004, 0.085, 0.13) },
     uShallow: { value: rgb(0.02, 0.33, 0.36) },
+    uShelf: { value: rgb(0.06, 0.42, 0.39) },
+    uShore: { value: shore.tex },
+    uShoreBox: { value: shore.box },
     uGold: { value: rgb(1.0, 0.66, 0.3) },
     uCol: { value: [] },
     uColC: { value: [] },
@@ -1081,7 +1134,9 @@ function waterMaterial() {
       #include <common>
       #include <fog_pars_fragment>
       uniform float uTime;
-      uniform vec3 uSkyLo, uSkyHi, uSunDir, uSunCol, uDeep, uShallow, uGold;
+      uniform vec3 uSkyLo, uSkyHi, uSunDir, uSunCol, uDeep, uShallow, uGold, uShelf;
+      uniform sampler2D uShore;
+      uniform vec4 uShoreBox;
       uniform vec4 uCol[NC];
       uniform vec4 uColC[NC];
       varying vec3 vW;
@@ -1109,6 +1164,15 @@ function waterMaterial() {
         vec3 V = toC / dist;
         vec2 p = vW.xz;
         vec2 g = slope(p, uTime) * mix(1.0, 0.3, smoothstep(50.0, 320.0, dist));
+        // R26 WATER: metres to the edge, and finer cross ripples close to the
+        // camera only (they would alias further out)
+        float sh = texture2D(uShore, (p - uShoreBox.xy) * uShoreBox.zw).r * ${SHORE_MAX.toFixed(1)};
+        float deepK = smoothstep(1.0, 13.0, sh);
+        float close = 1.0 - smoothstep(12.0, 70.0, dist);
+        g += (vec2(0.95, 0.3) * cos(dot(p, vec2(0.95, 0.3)) * 17.0 + uTime * 6.4)
+            + vec2(-0.35, 0.94) * cos(dot(p, vec2(-0.35, 0.94)) * 23.0 - uTime * 7.3) * 0.7) * 0.006 * close;
+        // the shelf water lifts and slaps against the quay
+        g *= mix(1.25, 1.0, deepK);
         vec3 N = normalize(vec3(-g.x, 1.0, -g.y));
         float cosv = max(dot(N, V), 0.0);
         float fres = 0.025 + 0.975 * pow(1.0 - cosv, 5.0);
@@ -1117,7 +1181,10 @@ function waterMaterial() {
         sky += uSunCol * pow(max(dot(normalize(vec3(R.x, R.y * 0.6, R.z)), uSunDir), 0.0), 6.0) * 0.35;
         // turquoise body with slow caustic shimmer
         float ca = vn(p * 0.45 + vec2(uTime * 0.2, -uTime * 0.13)) * vn(p * 0.31 - vec2(uTime * 0.11, uTime * 0.17));
-        vec3 body = mix(uShallow, uDeep, smoothstep(0.15, 0.95, cosv)) * (0.72 + 0.42 * ca);
+        vec3 body = mix(uShallow, uDeep, smoothstep(0.15, 0.95, cosv));
+        // R26 WATER: depth change into the shallow promenade shelf, with
+        // stronger caustics over the pale floor there
+        body = mix(uShelf, body, deepK) * (0.72 + mix(0.62, 0.42, deepK) * ca);
         // DC50 SPRAY: the grazing far water mirrored a flat bright sky and
         // washed out; dim the far reflection so the lights and gold carry it
         float far = smoothstep(70.0, 320.0, dist);
@@ -1135,8 +1202,15 @@ function waterMaterial() {
         col += uGold * pow(st, 2.6) * (0.28 + 1.2 * pow(sd, 5.0)) * (0.4 + 0.6 * fres) * gnear;
         // fine sheen on the ripple crests
         col += vec3(0.85, 0.95, 1.0) * pow(1.0 - cosv, 3.0) * 0.06 * near;
+        // R26 WATER: lamp light from the promenade broken into gold dashes
+        // across the line of sight, strongest in the band along the edge
+        vec2 vh = normalize(V.xz + vec2(1e-4));
+        float brk = smoothstep(0.3, 0.72, vn(vec2(dot(p, vh) * 1.1 + uTime * 0.5, dot(p, vec2(-vh.y, vh.x)) * 0.3)));
+        col += uGold * (1.0 - smoothstep(0.5, 8.0, sh)) * brk * (0.1 + 0.45 * fres) * gnear;
+        // a wet lapping line right at the coping
+        col += vec3(0.42, 0.5, 0.46) * (1.0 - smoothstep(0.0, 0.45, sh + 0.12 * sin(uTime * 1.4 + dot(p, vec2(0.7, 0.4))))) * 0.12 * near;
         // mirrored light columns (towers, lit facades)
-        float mk = 0.3 + 0.7 * fres;
+        float mk = (0.3 + 0.7 * fres) * (0.55 + 0.9 * brk);
         float rl = length(R.xz) + 1e-4;
         vec2 rd = R.xz / rl;
         for (int i = 0; i < NC; i++) {
@@ -1329,9 +1403,13 @@ function buildFountain(poly, mobile, uniforms) {
         // DC50 SPRAY: a lit body with a brighter edge, so the column reads as
         // one coherent warm-white pillar from far; fades out only near the top;
         // overlapping plume columns get less each so the cluster never saturates
-        float a = (0.16 + 0.34 * pow(vRim, 1.6)) * (1.0 - 0.6 * vV * vV) * smoothstep(0.7, 2.6, vH) * streak * vFog;
+        // R26 WATER: a slightly thinner body so the columns read as water, not
+        // glowing tubes; the light goes to the foot and its mist instead
+        float a = (0.12 + 0.3 * pow(vRim, 1.6)) * (1.0 - 0.6 * vV * vV) * smoothstep(0.7, 2.6, vH) * streak * vFog;
         // foot: a bright foam collar where the column leaves the water
         a += 0.32 * (1.0 - smoothstep(0.0, 0.07, vV)) * smoothstep(0.7, 3.0, vH) * vFog;
+        // and a soft mist skirt above it, faint on the column's silhouette
+        a += 0.14 * (1.0 - smoothstep(0.03, 0.22, vV)) * (1.0 - 0.5 * vRim) * smoothstep(0.7, 3.0, vH) * vFog;
         a *= mix(1.0, 0.55, vP);
         vec3 c = mix(vTint * vec3(1.0, 0.93, 0.84), vec3(1.0, 0.96, 0.88), smoothstep(0.3, 1.0, vV));
         gl_FragColor = vec4(c * 1.1, a);
@@ -1363,11 +1441,19 @@ function buildFountain(poly, mobile, uniforms) {
     blending: T.AdditiveBlending,
     vertexShader: CHOREO + /* glsl */ `
       attribute vec2 aBase; attribute vec3 aJet; attribute vec2 aQ;
-      varying vec2 vQ, vW; varying float vI, vFog; varying vec3 vTint;
+      varying vec2 vQ, vW; varying float vI, vFog, vH; varying vec3 vTint;
       void main() {
         float h = jetH(aJet);
         float r = 2.6 + h * 0.2;
-        vec3 w = vec3(aBase.x + aQ.x * r, position.y, aBase.y + aQ.y * r);
+        // R26 WATER: the pool faces the camera and its near half stretches
+        // toward it with the jet's height: the lit column's reflection
+        vec2 cd = cameraPosition.xz - aBase;
+        cd = length(cd) > 0.01 ? normalize(cd) : vec2(0.0, 1.0);
+        vec2 sd = vec2(cd.y, -cd.x); // keeps the quad's winding
+        float reach = aQ.y > 0.0 ? 1.0 + h * 0.12 : 1.0;
+        vec2 o = sd * aQ.x * r + cd * aQ.y * r * reach;
+        vec3 w = vec3(aBase.x + o.x, position.y, aBase.y + o.y);
+        vH = h;
         vW = w.xz;
         // warm base light stays on as a dim pool even when the jet rests
         vQ = aQ; vI = (0.2 + 0.8 * smoothstep(1.0, 30.0, h)) * (aJet.y > 2.5 ? 0.5 : 1.0); vTint = jetTint(aJet.y, aJet.z);
@@ -1377,12 +1463,18 @@ function buildFountain(poly, mobile, uniforms) {
       }`,
     fragmentShader: /* glsl */ `
       uniform float uTime;
-      varying vec2 vQ, vW; varying float vI, vFog; varying vec3 vTint;
+      varying vec2 vQ, vW; varying float vI, vFog, vH; varying vec3 vTint;
       void main() {
         float d = length(vQ);
         // shimmering pool: ripple bands break the disc up like light on moving water
         float rip = 0.62 + 0.38 * sin(vW.x * 2.3 + uTime * 2.1) * sin(vW.y * 1.9 - uTime * 1.7 + vW.x * 0.6);
         float a = exp(-d * d * 3.0) * vI * vFog * rip;
+        // R26 WATER: the column's reflection, a narrow streak broken into
+        // dashes, and rings of disturbed water round the foot while it runs
+        float run = smoothstep(2.0, 12.0, vH);
+        float dash = 0.35 + 0.65 * smoothstep(0.2, 0.8, sin(vQ.y * 13.0 - uTime * 3.0) * 0.5 + 0.5);
+        a += exp(-vQ.x * vQ.x * 40.0) * step(0.0, vQ.y) * (1.0 - smoothstep(0.1, 1.0, vQ.y)) * dash * run * vFog * 0.55;
+        a += (1.0 - smoothstep(0.0, 0.55, d)) * (0.5 + 0.5 * sin(d * 26.0 - uTime * 6.0)) * run * vFog * 0.25;
         gl_FragColor = vec4(vTint * 1.3, a * 0.7);
       }`,
   });
@@ -1561,7 +1653,7 @@ export function buildLake(scene, mobile = false) {
   const group = new T.Group();
   group.name = "dubai-lake";
 
-  const water = new T.Mesh(waterMesh(poly), waterMaterial());
+  const water = new T.Mesh(waterMesh(poly), waterMaterial(poly));
   water.renderOrder = 1;
   group.add(water);
 

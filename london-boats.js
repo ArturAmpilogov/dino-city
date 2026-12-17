@@ -627,6 +627,43 @@ function cruiserGeometry(mobile, far) {
   for (let i = 0, n = mobile ? 1 : 3; i < n; i++) person(k, -2 + rnd() * 4, 3.14, -8.1 + rnd() * 0.3, false, rnd, mobile, 0.3);
   railing(k, [[-2.6, -8.5], [-2.6, -11.9], [2.6, -11.9], [2.6, -8.5]], 1.2, 0.95, step);
   for (let i = 0, n = mobile ? 1 : 3; i < n; i++) person(k, -1.8 + rnd() * 3.6, 1.2, -11.3 + rnd() * 2.2, false, rnd, mobile, 0.2);
+  // R26 OBJECTS: close-range fit-out. Dark mullions in the wheelhouse
+  // glazing; roof gear (radar scanner, whip aerials, horn, searchlight and
+  // a life-raft canister); a steel grab rail along each saloon side;
+  // orange life rings on the stern rails; rubber fenders on the topsides
+  // and a bow pad.
+  for (let i = 1; i < hf.length; i++) {
+    const w = Math.hypot(...sub(hf[i].b1, hf[i].b0));
+    for (const u of w > 1.2 ? [0.36, 0.64] : [0.5]) k.face(hf[i], u - 0.014, u + 0.014, 0.35, 0.92, BLACK, ZERO, 0.4, 0.032);
+  }
+  k.box(-0.08, 5.28, 4.92, 0.08, 5.4, 5.08, 0x2a2d31, ZERO, 0.5);
+  k.bar([-0.62, 5.46, 5.0], [0.62, 5.46, 5.0], 0.12, 0.09, 0x1b1d20, ZERO, 0.45);
+  for (const x of [-1.1, 1.1]) k.bar([x, 4.66, 4.05], [x, 6.05, 4.05], 0.025, 0.025, 0x1c1c1c);
+  k.box(0.35, 4.66, 6.0, 0.55, 4.86, 6.25, 0xd9d9d6, ZERO, 0.35);
+  k.box(-0.62, 4.66, 6.0, -0.36, 4.9, 6.24, 0x2a2d31, ZERO, 0.4);
+  k.box(-0.58, 4.71, 6.24, -0.4, 4.85, 6.26, 0xfff4dc, [0.6, 0.55, 0.45], 0.2);
+  const raft = new T.CylinderGeometry(0.26, 0.26, 1.0, 10);
+  raft.rotateZ(Math.PI / 2);
+  raft.translate(0, 4.94, 4.0);
+  k.geo(raft, WHITE, ZERO, 0.35);
+  k.box(-0.52, 4.66, 3.88, 0.52, 4.7, 4.12, STEEL, ZERO, 0.4);
+  for (const s of [-1, 1]) {
+    k.bar([s * 2.52, 2.86, -8.2], [s * 2.52, 2.86, 4.0], 0.045, 0.045, STEEL, ZERO, 0.25);
+    for (let z = -7.6; z <= 3.6; z += 2.8) k.bar([s * 2.45, 2.86, z], [s * 2.53, 2.86, z], 0.035, 0.035, STEEL);
+  }
+  for (const [x, y, z] of [[-1.5, 3.66, -8.63], [1.5, 1.68, -11.98]]) {
+    const ring = new T.TorusGeometry(0.28, 0.065, 6, mobile ? 8 : 14);
+    ring.translate(x, y, z);
+    k.geo(ring, ORANGE, ZERO, 0.6);
+  }
+  for (const s of [-1, 1])
+    for (const z of [-6.5, -1.5, 3.5]) {
+      const fender = new T.CylinderGeometry(0.13, 0.13, 0.62, 8);
+      fender.translate(s * (cruHW(z, 0.8) + 0.12), 0.72, z);
+      k.geo(fender, BLACK, ZERO, 0.85);
+      k.bar([s * (cruHW(z, 0.8) + 0.12), 1.03, z], [s * cruHW(z, 1.2), cruSheer(z), z], 0.02, 0.02, 0xcfc8b4);
+    }
+  k.box(-0.13, 0.35, 11.75, 0.13, 1.4, 12.26, BLACK, ZERO, 0.9);
   // ensign staff at the stern
   k.bar([0, 1.2, -12.05], [0, 3.1, -12.05], 0.05, 0.05, 0xd9d9d6);
   k.poly([[0, 2.6, -12.08], [0, 3.05, -12.08], [0, 3.05, -12.9], [0, 2.6, -12.9]], [1, 0, 0], 0x9b1d1d, ZERO, 0.7);
@@ -699,8 +736,10 @@ function wakeMaterial(tail) {
       {
         uTime: { value: 0 },
         uTail: { value: tail },
-        uFoam: { value: new T.Color(0.6, 0.62, 0.61) },
-        uDark: { value: new T.Color(0.12, 0.13, 0.12) },
+        // R26: foam a touch cooler and troughs in the river's deep teal,
+        // so the wake sits in the same water as london-river.js
+        uFoam: { value: new T.Color(0.56, 0.6, 0.61) },
+        uDark: { value: new T.Color(0.05, 0.085, 0.09) },
       },
     ]),
     transparent: true,
@@ -782,10 +821,24 @@ function wakeMaterial(tail) {
         float lam = max(5.0, 0.64 * V * V);
         float inside = smoothstep(arm + 0.5, arm - 1.5, au) * smoothstep(L * 0.6, L, v) * exp(-sp / 45.0);
         float rip = sin(6.2832 * flow / lam + churn * 1.5) * inside * k;
-        float r = abs(rip) * 0.06;
+        // R26 WATER: secondary wake detail. The divergent arms carry short
+        // feathered crests set at an angle to the track (fixed in the boat's
+        // frame), and a dark trough runs just outside each arm, so the V
+        // reads as moving water at chase distance, not a painted line.
+        float feather = sin(6.2832 * (v * 0.82 + au * 0.57) / max(2.2, 0.36 * lam) + churn * 0.8);
+        float armBand = exp(-d * d * 0.35) * decay * k;
+        foam *= mix(1.0, 0.7 + 0.45 * smoothstep(-0.2, 0.9, feather), clamp(armBand * 2.0, 0.0, 1.0));
+        rip += feather * armBand * 1.1;
+        float dOut = (au - arm - w * 2.4) / (w * 1.8 + 0.3);
+        rip -= exp(-dOut * dOut) * decay * k * smoothstep(1.0, 6.0, vb) * 1.1;
+        float r = abs(rip) * 0.075;
         float a = foam * 0.62;
         vec3 col = mix(rip < 0.0 ? uDark : uFoam, uFoam, a / (a + r + 1e-4));
-        float alpha = clamp(a + r, 0.0, 0.9) * (1.0 - smoothstep(0.82, 1.0, vEnd));
+        // R26: the flattened wash astern reads as a faint silver slick that
+        // outlasts the foam, so the wake fades into the water, not off it
+        float slick = trail * k * 0.14 * (1.0 - foam);
+        col = mix(col, uFoam * 0.7, slick / (a + r + slick + 1e-4));
+        float alpha = clamp(a + r + slick, 0.0, 0.9) * (1.0 - smoothstep(0.82, 1.0, vEnd));
         gl_FragColor = vec4(col, alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -807,7 +860,9 @@ function streakTexture() {
         u = Math.abs(x / 15 - 0.5) * 2,
         across = Math.max(0, 1 - u * u),
         along = Math.pow(1 - v, 1.6),
-        ripple = 0.55 + 0.45 * Math.sin(y * 1.9 + Math.sin(y * 0.7) * 2),
+        // R26: fewer, longer breaks so the streak reads as one soft broken
+        // column on the new river shader, not a row of dots
+        ripple = 0.7 + 0.3 * Math.sin(y * 0.85 + Math.sin(y * 0.33) * 2.2),
         a = across * along * ripple;
       const i = (y * 16 + x) * 4;
       img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;

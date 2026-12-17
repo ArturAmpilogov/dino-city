@@ -134,7 +134,28 @@ const M = {
   fender: { c: C(0x151515), r: 0.9, m: 0, e: [0, 0, 0] },
   kiosk: { c: C(0x24344a), r: 0.45, m: 0.3, e: [0.01, 0.012, 0.02] },
   kioskLit: { c: C(0xfff1d8), r: 0.3, m: 0, e: [1.6, 1.25, 0.8] },
+  // R26 OBJECTS: life rings, boarding ropes and the pontoon bench
+  buoyRed: { c: C(0xc23a2c), r: 0.55, m: 0, e: [0.06, 0.012, 0.008] },
+  buoyWhite: { c: C(0xe8e6e0), r: 0.55, m: 0, e: [0.05, 0.05, 0.048] },
+  rope: { c: C(0x8a2430), r: 0.8, m: 0, e: [0.02, 0.004, 0.004] },
+  teak: { c: C(0x7a5a3c), r: 0.6, m: 0, e: [0.025, 0.017, 0.01] },
 };
+
+// R26 OBJECTS: a red and white life ring standing upright at (x, y, z),
+// facing along x (face) or z.
+function lifeRing(m, x, y, z, alongX, sides = 12) {
+  const R = 0.3;
+  for (let q = 0; q < 4; q++) {
+    m.use(q % 2 ? M.buoyWhite : M.buoyRed);
+    const pts = [];
+    for (let k = 0; k <= 3; k++) {
+      const a = ((q * 3 + k) / 12) * Math.PI * 2;
+      const u = Math.cos(a) * R, v = Math.sin(a) * R;
+      pts.push(alongX ? [x, y + v, z + u] : [x + u, y + v, z]);
+    }
+    m.tube(pts, 0.065, sides >= 12 ? 5 : 3);
+  }
+}
 
 // ---- mesher: merged indexed geometry with per-vertex material ----
 class Mesher {
@@ -777,6 +798,36 @@ function pontoons(m, f, mobile) {
     // pontoon lamps
     lantern(f, x1 - 0.1, yt + 1.02, b.z - 9, 0.6);
     lantern(f, x1 - 0.1, yt + 1.02, b.z + 10, 0.6);
+    // R26 OBJECTS: boarding furniture, close-range band only. A gilt name
+    // band on the hut, a railed gangplank across to the moored boat's side
+    // door, a roped queue line, a teak bench and life rings on the rail.
+    f.use(M.gilt);
+    f.box(x0 + 0.28, yt + 2.05, b.z - 5.25, x0 + 0.32, yt + 2.28, b.z - 1.25);
+    const dz = b.z + 1.5, bx = b.x + BOAT.W / 2 - 0.15;
+    f.use(M.pontoonDeck, 0.1);
+    f.box(bx, yt - 0.06, dz - 0.6, x0, yt, dz + 0.6);
+    f.use(M.iron);
+    for (const d of [-0.6, 0.6]) {
+      f.tube([[bx, yt + 0.95, dz + d], [x0, yt + 0.95, dz + d]], 0.025, 3);
+      for (const x of [bx + 0.05, x0 - 0.05]) f.box(x - 0.025, yt, dz + d - 0.025, x + 0.025, yt + 0.95, dz + d + 0.025);
+    }
+    for (let k = 0; k < 4; k++) {
+      const z = b.z - 0.5 + k * 1.6;
+      f.use(M.gilt);
+      f.box(x0 + 1.15, yt, z - 0.03, x0 + 1.21, yt + 0.95, z + 0.03);
+      f.boxC(x0 + 1.18, yt + 0.98, z, 0.1, 0.06, 0.1);
+      if (k < 3) {
+        f.use(M.rope);
+        f.tube([[x0 + 1.18, yt + 0.86, z], [x0 + 1.18, yt + 0.7, z + 0.8], [x0 + 1.18, yt + 0.86, z + 1.6]], 0.022, 3);
+      }
+    }
+    f.use(M.teak, 0.15);
+    f.box(x1 - 0.75, yt + 0.42, b.z + 7.4, x1 - 0.3, yt + 0.48, b.z + 9.4);
+    f.box(x1 - 0.32, yt + 0.48, b.z + 7.4, x1 - 0.26, yt + 0.95, b.z + 9.4);
+    f.use(M.iron);
+    for (const z of [b.z + 7.6, b.z + 9.2]) f.box(x1 - 0.7, yt, z - 0.03, x1 - 0.3, yt + 0.42, z + 0.03);
+    lifeRing(f, x1 - 0.18, yt + 0.62, b.z - 7, true);
+    lifeRing(f, x1 - 0.18, yt + 0.62, b.z + 4.5, true);
   }
 }
 
@@ -871,6 +922,24 @@ function boatSolid(near, mobile) {
   m.box(-1.3, 3.25, 4.5, 1.3, 3.38, 7.3);
   m.use(M.frame);
   for (const [x, z] of [[-1.22, 4.62], [1.22, 4.62], [-1.22, 7.1], [1.22, 7.1]]) m.box(x - 0.04, 2.55, z - 0.04, x + 0.04, 3.25, z + 0.04);
+  // R26 OBJECTS: a gilt rubbing strake under the windows, a warm light
+  // line along the eaves of the glass canopy and, close up, roof vents,
+  // a bow pulpit rail and life rings at the stern.
+  m.use(M.hullStripe);
+  for (const d of [-1, 1]) m.box(d * 2.64 - 0.03, 0.6, CAB_Z0, d * 2.64 + 0.03, 0.7, CAB_Z1);
+  m.use(M.deckLamp);
+  for (const d of [-1, 1]) m.box(d * 2.38 - 0.025, 2.0, CAB_Z0 + 0.2, d * 2.38 + 0.025, 2.05, CAB_Z1 - 0.2);
+  if (near) {
+    m.use(M.frame);
+    for (const z of [-6.2, -2.2, 1.8]) m.box(-0.45, 2.44, z - 0.4, 0.45, 2.68, z + 0.4, "b");
+    m.use(M.hullWhite);
+    for (const d of [-1, 1]) {
+      const rail = [[d * 2.85, 1.25, 8.6], [d * 2.1, 1.25, 11.2], [d * 0.85, 1.25, 12.6], [0, 1.25, 12.95]];
+      m.tube(rail, 0.035, ts);
+      for (const [x, , z] of rail.slice(0, 3)) m.box(x - 0.022, 0.6, z - 0.022, x + 0.022, 1.25, z + 0.022);
+    }
+    for (const d of [-1, 1]) lifeRing(m, d * 1.4, 1.05, -12.85, false, rich ? 12 : 6);
+  }
   // navigation lights: port red, starboard green (on the wheelhouse
   // sides), white masthead and stern lights
   m.use(M.navRed);
@@ -1061,23 +1130,33 @@ function waterMaterial(mobile, NL, NR, NB) {
         float fine = clamp(1.0 - dist / 160.0, 0.15, 1.0);
         // the Seine runs downstream to +z; light wind chop across it
         vec2 flow = vec2(0.0, -uTime * 0.32);
-        vec2 g = vec2(0.0);
-        g += wave(p, normalize(vec2(0.2, 1.0)), 0.5, 0.045, 1.2);
-        g += wave(p, normalize(vec2(-0.7, 0.7)), 0.85, 0.03, 1.6);
-        g += wave(p, normalize(vec2(0.9, -0.35)), 1.4, 0.02, 2.2) * fine;
+        // R26 WATER: a long swell runs down the reach under the wind chop.
+        // Gusts roughen broad patches (25-40 m) and leave calmer lanes
+        // between them that hold the lamp and tower reflections, so the
+        // surface never reads as one even texture from the chase camera.
+        float gust = 0.4 + 0.95 * vnoise(p * 0.026 + vec2(uTime * 0.03, -uTime * 0.05));
+        vec2 swell = wave(p, normalize(vec2(0.08, 1.0)), 0.16, 0.12, 0.55)
+                   + wave(p, normalize(vec2(-0.5, 0.85)), 0.27, 0.05, 0.8);
+        vec2 gc = vec2(0.0);
+        gc += wave(p, normalize(vec2(0.2, 1.0)), 0.5, 0.045, 1.2);
+        gc += wave(p, normalize(vec2(-0.7, 0.7)), 0.85, 0.03, 1.6);
+        gc += wave(p, normalize(vec2(0.9, -0.35)), 1.4, 0.02, 2.2) * fine;
         #if OCT > 2
-        g += wave(p, normalize(vec2(-0.25, -1.0)), 2.2, 0.011, 3.0) * fine;
-        g += wave(p, normalize(vec2(0.6, 0.8)), 3.3, 0.007, 3.8) * fine;
+        gc += wave(p, normalize(vec2(-0.25, -1.0)), 2.2, 0.011, 3.0) * fine;
+        gc += wave(p, normalize(vec2(0.6, 0.8)), 3.3, 0.007, 3.8) * fine;
         #endif
         vec2 q = p * 0.8 + flow;
         float e = 0.15;
         float n0 = vnoise(q), nx = vnoise(q + vec2(e, 0.0)), nz = vnoise(q + vec2(0.0, e));
-        g += vec2(nx - n0, nz - n0) / e * 0.04 * fine;
+        gc += vec2(nx - n0, nz - n0) / e * 0.04 * fine;
         #if OCT > 2
         vec2 q2 = p * 3.0 + flow * 1.6;
         float m0 = vnoise(q2), mx = vnoise(q2 + vec2(e, 0.0)), mz = vnoise(q2 + vec2(0.0, e));
-        g += vec2(mx - m0, mz - m0) / e * 0.018 * fine;
+        gc += vec2(mx - m0, mz - m0) / e * 0.018 * fine;
         #endif
+        vec2 g = vec2(0.0);
+        // smooth water in the boats' tracks (their wash flattens the chop)
+        float calm = 0.0;
 
         float foam = 0.0;
         for (int i = 0; i < NR; i++) {
@@ -1123,13 +1202,15 @@ function waterMaterial(mobile, NL, NR, NB) {
             float arm = abs(lat - BHW + 0.5 - behind * 0.354);
             float fade = exp(-behind * 0.018) * smoothstep(0.0, 3.0, behind);
             float w = exp(-arm * arm * 0.35) * fade;
-            foam += w * (0.25 + 0.55 * vnoise(p * 1.8 - hd * uTime * 2.0)) * 0.9;
+            // R26 WATER: foam streaks follow each arm instead of speckling it
+            foam += w * (0.25 + 0.55 * vnoise(vec2(arm * 1.4, behind * 0.45 - uTime * 1.1))) * 0.9;
             g += normalize(rel + 1e-3) * w * 0.3 * sin(arm * 2.5 - uTime * 4.0);
             // transverse waves between the arms
             float inV = step(lat, BHW + behind * 0.354);
             g += hd * inV * fade * 0.12 * sin(behind * 0.9 - uTime * 3.0);
             // churned prop wash down the middle
-            foam += exp(-lat * lat * 0.12) * exp(-behind * 0.035) * (0.3 + 0.6 * vnoise(p * 3.2 + uTime * 2.5)) * 0.8;
+            foam += exp(-lat * lat * 0.12) * exp(-behind * 0.035) * (0.3 + 0.6 * vnoise(vec2(lat * 1.2, behind * 0.4 - uTime * 1.4))) * 0.8;
+            calm += exp(-lat * lat * 0.05) * exp(-behind * 0.012);
           }
         }
         // lapping at the banks and round the bridge piers
@@ -1145,6 +1226,7 @@ function waterMaterial(mobile, NL, NR, NB) {
           foam += tail * 0.22 * vnoise(vec2(p.x * 3.0, p.y * 0.6 - uTime * 0.9));
         }
         foam = clamp(foam, 0.0, 1.0);
+        g += swell + gc * gust * (1.0 - 0.6 * clamp(calm, 0.0, 1.0));
 
         vec3 N = normalize(vec3(-g.x, 1.0, -g.y));
         vec3 V = normalize(cameraPosition - vW);
@@ -1155,12 +1237,22 @@ function waterMaterial(mobile, NL, NR, NB) {
         float under = 1.0 - smoothstep(BHALF - 1.0, BHALF + 2.0, abs(vW.z - BZ));
         sky *= 1.0 - 0.75 * under;
         vec3 body = uDeep * (0.8 + 0.6 * clamp(uSkyLo / max(0.001, uSkyLo.g + 0.15), 0.0, 1.5));
+        // R26 WATER: dark cool water mid-channel, lighter silty water over
+        // the shallow sloped edges, a little darker where the gusts roughen.
+        float bankD = min(vW.x - WEST, EAST - vW.x);
+        body = mix(body * 1.55 + vec3(0.018, 0.016, 0.008), body * vec3(0.62, 0.78, 1.08), smoothstep(2.5, 15.0, bankD));
+        body *= 1.08 - 0.16 * gust;
         vec3 col = mix(body, sky, fres);
         vec3 glowR;
         vec3 Rm = reflect(-V, normalize(vec3(-g.x * 0.55, 1.0, -g.y * 0.55)));
         vec4 mir = mirror(vW, Rm, glowR);
         float mk = 0.3 + 0.6 * fres;
         col = mix(col, mir.rgb, mir.a * mk);
+        // R26 WATER: lamp and tower light breaks into warm dashes across
+        // the line of sight, drifting with the current.
+        vec2 vh = normalize(V.xz + vec2(1e-4));
+        float brk = smoothstep(0.28, 0.72, vnoise(vec2(dot(p, vh) * 1.3 + uTime * 0.6, dot(p, vec2(-vh.y, vh.x)) * 0.35)));
+        glowR *= 0.6 + 0.8 * brk;
         col += glowR * (0.4 + 0.6 * fres) * (1.0 - under * 0.6);
         vec3 spec = vec3(0.0);
         for (int i = 0; i < NL; i++) {
@@ -1171,7 +1263,7 @@ function waterMaterial(mobile, NL, NR, NB) {
           float s = pow(max(dot(R, ld), 1e-4), max(L.w, 1.0));
           spec += uLC[i] * s * (1.0 / (1.0 + dl * dl * 0.0012));
         }
-        col += min(spec, vec3(0.6)) * (1.0 - under * 0.5);
+        col += min(spec * vec3(1.12, 0.95, 0.78) * (0.35 + 1.25 * brk), vec3(0.75)) * (1.0 - under * 0.5);
         col = mix(col, uFoamCol * (0.35 + 0.65 * uSkyLo / max(0.001, uSkyLo.g + 0.1)), foam * 0.85);
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
