@@ -19,8 +19,10 @@
 // Contract: createStreetLife(scene, city) returns update(seconds, paused),
 // seconds being the frame time. An optional third argument lists actors to
 // yield to ({x, z} or Object3D); without it the dinosaur is found in the
-// scene. update.reset() restores crushed props; it also runs by itself when
-// the city's destroyed buildings come back (replay).
+// scene. update.reset() restores crushed props and cars; it also runs by
+// itself when the city's destroyed buildings come back (replay). R26: a car
+// is only flattened by a landed stomp (civil-contact.js emitStomp), never by
+// the dinosaur walking onto it.
 
 import * as T from "three";
 import mapData from "./map-data.json";
@@ -29,6 +31,8 @@ import { PLAY_RADIUS } from "./city.js";
 import { lampSites } from "./street-furniture.js";
 import * as PARK from "./parks.js";
 import { vehicleModel } from "./parked-cars.js"; // PLAYER-19 TRAFFIC
+// R26: the contact rules shared by every city's civilian traffic.
+import * as civil from "./civil-contact.js";
 import { FestLights, buildOrnament, curtain, WALK_GLOBE } from "./festive.js"; // PLAYER-22 FEST
 
 const PHONE =
@@ -42,8 +46,9 @@ const REACH = PLAY_RADIUS + 34;
 const PEOPLE_REACH = 190;
 const SPAWN = { x: 10, z: 10, clear: 24 };
 // F4: moving traffic keeps this far from the dinosaur (opening, play and
-// sleep stay readable). Cars heading in turn back short of it instead of
-// queuing beside it; routes avoid it; new cars never appear inside it.
+// sleep stay readable): routes avoid it and new cars never appear inside it.
+// R26: a car already heading in brakes and stops short of it (no U-turn into
+// the oncoming lane); see civil-contact.js for the shared contact rules.
 const CLEAR = 24;
 
 // The stone oval, as plazaGeometry() in city.js (and parked-cars.js).
@@ -2926,7 +2931,10 @@ export function createStreetLife(scene, city) {
       stuck: 0,
       ghost: 0,
       crushed: 0,
+      // R26: roof height (m), for the dinosaur's feet clearing it.
+      h: kind === "bus" ? 4.4 : kind === "minibus" ? 2.5 : 1.55,
     };
+    civil.addRide(c);
     const color =
       kind === "taxi" ? (random() < 0.55 ? new T.Color(0xf4f2ec) : new T.Color(0xf0c419)) : kind === "police" ? new T.Color(POLICE_PAINT) : kind === "bus" ? new T.Color(1, 1, 1) : kind === "minibus" ? new T.Color(0xf1f1ee) : paint();
     mesh.setColorAt(c.instance, color);
@@ -3144,8 +3152,9 @@ export function createStreetLife(scene, city) {
       if (a.isObject3D) {
         if (!a.visible) continue;
         a.getWorldPosition(worldTmp);
-        actorsTmp.push({ x: worldTmp.x, z: worldTmp.z, r: 3.2 });
-      } else if (Number.isFinite(a.x) && Number.isFinite(a.z)) actorsTmp.push({ x: a.x, z: a.z, r: a.r ?? 3.2 });
+        actorsTmp.push({ x: worldTmp.x, z: worldTmp.z, r: 3.2, y: worldTmp.y, a: a.rotation.y, body: true });
+      } else if (Number.isFinite(a.x) && Number.isFinite(a.z))
+        actorsTmp.push({ x: a.x, z: a.z, r: a.r ?? 3.2, y: Number.isFinite(a.y) ? a.y : 0, a: a.a ?? 0, body: a.body === true });
     }
     return actorsTmp;
   }
@@ -3185,6 +3194,15 @@ export function createStreetLife(scene, city) {
       mesh.setColorAt(s.instance, new T.Color(0.55, 0.52, 0.5));
     }
   }
+  // A landed stomp right on a car (not a bus) flattens it, hazards on,
+  // until the street is put back.
+  function crushCar(c) {
+    c.crushed = 1;
+    c.held = false;
+    const m = new T.Matrix4().compose(pos.set(c.x, 0, c.z), q.setFromAxisAngle(up, c.yaw), scl.set(1.04, 0.45, 1.1));
+    mesh.setMatrixAt(c.instance, m);
+    mesh.setColorAt(c.instance, c.color.clone().multiplyScalar(0.55));
+  }
   function reset() {
     for (const s of crushables)
       if (s.crushed) {
@@ -3195,6 +3213,7 @@ export function createStreetLife(scene, city) {
     for (const c of cars) {
       c.placed = false;
       c.crushed = 0;
+      civil.addRide(c);
       mesh.setColorAt(c.instance, c.color);
     }
     if (graph.edges.length) for (const c of cars) place(c, true);
@@ -3261,6 +3280,13 @@ export function createStreetLife(scene, city) {
 
   /* Frame. */
   let clock = 0;
+  // R26: contact scratch (civil-contact.js) and the landed-stomp feed.
+  const discs = [],
+    bodyDiscs = [],
+    probe = { position: { x: 0, y: 0, z: 0 }, rotation: { y: 0 } },
+    rel = { gap: Infinity },
+    eu = new T.Euler(),
+    stomps = civil.stompFeed();
   function update(seconds, paused, list) {
     const dt = Math.min(0.1, Math.max(0, Number(seconds) || 0));
     syncFacades();
@@ -3282,13 +3308,42 @@ export function createStreetLife(scene, city) {
     }
     for (const a of A) crushNear(a);
 
-    // Cars.
+    // R26: the dinosaur's footprint (body, head, hips, tail) for the cars,
+    // and this frame's landed stomps.
+    discs.length = 0;
+    for (const a of A) {
+      if (!a.body) {
+        discs.push([a.x, a.z, a.r, a.y]);
+        continue;
+      }
+      probe.position.x = a.x;
+      probe.position.y = a.y;
+      probe.position.z = a.z;
+      probe.rotation.y = a.a;
+      for (const d of civil.dinoDiscs(probe, bodyDiscs)) discs.push(d);
+    }
+    const landed = stomps.take();
+
+    // Cars. R26: they brake progressively for the dinosaur and stop STOP
+    // short of it, only ever moving forward, and never swap to the oncoming
+    // lane to escape it. One it stands on is held on its springs (a walk
+    // never crushes it) and drives on once it is free; feet clear above the
+    // roof hold nothing. A landed stomp flattens a car right under it and
+    // kicks the others round it.
     for (const c of cars) {
       if (!graph.edges.length) break;
       if (c.crushed) continue;
+      for (const st of landed) {
+        const d = Math.hypot(st.x - c.x, st.z - c.z);
+        if (d < st.core + c.len * 0.18 && c.kind !== "bus") crushCar(c);
+        else civil.stompHit(c, civil.stompStrength(d, st) * (c.kind === "bus" ? 0.6 : 1), c.instance % 2 ? 1 : -1);
+      }
+      if (c.crushed) continue;
       const fx = Math.cos(c.yaw),
-        fz = -Math.sin(c.yaw);
-      let gap = Infinity;
+        fz = -Math.sin(c.yaw),
+        v0 = c.speed;
+      let gap = Infinity,
+        leadV = c.max;
       if (c.ghost <= 0)
         for (const o of cars) {
           if (o === c) continue;
@@ -3297,53 +3352,49 @@ export function createStreetLife(scene, city) {
           const along = vx * fx + vz * fz;
           if (along <= 0 || along > 18) continue;
           const lat = Math.abs(vx * -fz + vz * fx);
-          if (lat < 2.1) gap = Math.min(gap, along - (o.len + c.len) / 2);
-        }
-      for (const a of A) {
-        const vx = a.x - c.x,
-          vz = a.z - c.z;
-        const along = vx * fx + vz * fz,
-          lat = Math.abs(vx * -fz + vz * fx);
-        // Only an emergency stop right in front; otherwise turn back early.
-        if (along > -2 && along < 9 + c.len / 2 && lat < a.r + 2) gap = Math.min(gap, along - c.len / 2 - a.r - 1);
-        // Under the dinosaur's feet: crushed flat, hazards on.
-        if (Math.hypot(vx, vz) < a.r * 0.75 + c.len * 0.18 && c.kind !== "bus") {
-          c.crushed = 1;
-          const m = new T.Matrix4().compose(pos.set(c.x, 0, c.z), q.setFromAxisAngle(up, c.yaw), scl.set(1.04, 0.45, 1.1));
-          mesh.setMatrixAt(c.instance, m);
-          mesh.setColorAt(c.instance, c.color.clone().multiplyScalar(0.55));
-        }
-      }
-      if (c.crushed) continue;
-      // F4: heading into the clear zone round the dinosaur: turn round.
-      c.turnCool = (c.turnCool ?? 0) - dt;
-      if (c.turnCool <= 0)
-        for (const a of A) {
-          const d = Math.hypot(a.x - c.x, a.z - c.z);
-          const ax = c.x + fx * (10 + c.len / 2),
-            az = c.z + fz * (10 + c.len / 2);
-          const ahead = Math.hypot(a.x - ax, a.z - az);
-          if (ahead < CLEAR && ahead < d) {
-            const e = graph.edges[c.e];
-            c.dir = -c.dir;
-            c.s = Math.max(0, e.len - c.s);
-            c.laneCur = -c.laneCur;
-            c.speed *= 0.35;
-            c.turnCool = 3;
-            break;
+          if (lat < 2.1 && along - (o.len + c.len) / 2 < gap) {
+            gap = along - (o.len + c.len) / 2;
+            leadV = o.crushed ? 0 : o.speed;
           }
         }
-      const want = c.max * Math.max(0, Math.min(1, (gap - 2.5) / 9));
-      c.speed += Math.max(-9 * dt, Math.min(2.6 * dt, want - c.speed));
-      if (c.speed < 0.3 && gap < 6) c.stuck += dt;
-      else c.stuck = Math.max(0, c.stuck - dt * 2);
-      // Gridlock at a junction: one car squeezes through.
-      if (c.stuck > 5 && A.every((a) => Math.hypot(a.x - c.x, a.z - c.z) > 16)) {
-        c.ghost = 2.5;
-        c.stuck = 0;
+      // How far the car may move: GAP behind the car ahead, STOP short of
+      // the dinosaur.
+      let room = gap - civil.GAP,
+        held = false;
+      for (const d of discs) {
+        if (civil.clearAbove(d[3], 0, c.h)) continue;
+        const how = civil.relate(d[0] - c.x, d[1] - c.z, d[2], fx, fz, c.len / 2, 0.95, rel);
+        if (how === civil.HELD) held = true;
+        else if (how === civil.AHEAD && rel.gap < 45) {
+          room = Math.min(room, rel.gap - civil.STOP);
+          if (rel.gap < gap) {
+            gap = rel.gap;
+            leadV = 0;
+          }
+        }
       }
-      c.ghost -= dt;
-      c.s += c.speed * dt;
+      if (held) {
+        if (!c.held) civil.bump(c, c.kind === "bus" ? 0.6 : 1, c.instance % 2 ? 1 : -1);
+        c.held = true;
+        c.speed = 0;
+        c.stuck = 0;
+      } else {
+        c.held = false;
+        c.speed = Math.max(0, Math.min(c.max, c.speed + civil.followAccel(c.speed, c.max, gap, leadV, 2.2) * dt));
+        if (c.speed < 0.3 && gap < 6) c.stuck += dt;
+        else c.stuck = Math.max(0, c.stuck - dt * 2);
+        // Gridlock at a junction: one car squeezes through.
+        if (c.stuck > 5 && A.every((a) => Math.hypot(a.x - c.x, a.z - c.z) > 16)) {
+          c.ghost = 2.5;
+          c.stuck = 0;
+        }
+        c.ghost -= dt;
+        // Forward only, and never past its room.
+        const step = Math.min(c.speed * dt, Math.max(0, room));
+        if (step < c.speed * dt) c.speed = step / dt;
+        c.s += step;
+      }
+      civil.settle(c, dt, v0, c.held);
       let guard = 0;
       while (graph.edges[c.e] && c.s >= graph.edges[c.e].len && guard++ < 4) {
         const over = c.s - graph.edges[c.e].len;
@@ -3353,7 +3404,8 @@ export function createStreetLife(scene, city) {
       }
       const e = graph.edges[c.e];
       const target = laneFor(c, e);
-      c.laneCur += Math.max(-1.6 * dt, Math.min(1.6 * dt, target - c.laneCur));
+      // A held car does not slide across under the dinosaur's feet.
+      if (!c.held) c.laneCur += Math.max(-1.6 * dt, Math.min(1.6 * dt, target - c.laneCur));
       carPos(c, tmp);
       // Display eases toward the lane point: corners become arcs.
       const k = 1 - Math.exp(-dt * 7);
@@ -3376,7 +3428,9 @@ export function createStreetLife(scene, city) {
         }
       }
       const bob = c.kind === "bus" ? 0 : Math.sin(clock * 9 + c.instance) * 0.006 * Math.min(1, c.speed / 6);
-      mesh.setMatrixAt(c.instance, personMatrix.compose(pos.set(c.x, bob, c.z), q.setFromAxisAngle(up, c.yaw), scl.set(1, 1, 1)));
+      // On its springs (R26): roll about the nose (+x), pitch nose down.
+      q.setFromEuler(eu.set(c.tilt, c.yaw, -c.pitch, "YXZ"));
+      mesh.setMatrixAt(c.instance, personMatrix.compose(pos.set(c.x, bob + c.dip, c.z), q, scl.set(1, 1 - c.squash, 1)));
     }
 
     // People.
