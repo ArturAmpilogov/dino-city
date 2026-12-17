@@ -31,6 +31,7 @@ import { buildHeroes as buildDubaiHeroes } from "./dubai-heroes.js";
 import { buildLake as buildDubaiLake } from "./dubai-lake.js";
 import { buildLife as buildDubaiLife } from "./dubai-life.js";
 import { buildTraffic as buildDubaiTraffic } from "./dubai-traffic.js";
+import { emitStomp } from "./civil-contact.js";
 import { batchStatic as batchDubaiStatic } from "./dubai-batch.js";
 const DUBAI =
   cityGround.DUBAI ??
@@ -4382,6 +4383,9 @@ export function showCombatEffects(active, dinosaur, crews, view = {}) {
       parked.kick?.(jump.x, jump.z, STOMP_RADIUS + 4, 1);
       // DC46 STREET: and fells the street trees near the landing.
       crowns.stomp?.(jump.x, jump.z, STOMP_RADIUS + 1.5);
+      // R26: and every city's civilian traffic feels it (civil-contact.js):
+      // a hard kick inside the crush, fading out to the shockwave's edge.
+      emitStomp(jump.x, jump.z, STOMP_RADIUS + 4, 4);
       // A short damped jolt; effects skips it under reduced motion.
       effects.shake(0.3, jump.x, jump.z, 0.35);
       // G4: and the chase view dips with the landing.
@@ -7615,7 +7619,8 @@ export function render(
     for (let i = dubaiUpdates.length - 1; i >= 0; i--) {
       const u = dubaiUpdates[i];
       try {
-        u.update(ddt, time, camera);
+        // R26: the traffic brakes for and reacts to the dinosaur.
+        u.update(ddt, time, camera, dino);
       } catch (e) {
         console.warn("dubai builder", u.name, e);
         dubaiUpdates.splice(i, 1);

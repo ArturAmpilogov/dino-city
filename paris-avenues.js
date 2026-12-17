@@ -25,11 +25,21 @@
 // and the draw range drops the fine part when the camera is far from the
 // district.
 //
+// R26 parked cars: they stay parked and baked into the lit mesh, but each
+// car's vertices carry its id and car-local position (carPose), so the
+// vertex shader can move a car's body on its springs: up to RIDE_SLOTS cars
+// at a time, from a small uniform array, at no extra draw. The dinosaur
+// stepping onto one makes it squat and rock (civil-contact.js bump); a
+// landed stomp nearby squashes and kicks it harder (stompHit). Both settle
+// back; the tyres stay on the road.
+//
 // buildAvenues(scene, mobile) -> { footprints, update(dt, camera, dino), loops, root, stats }
 
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { prepare, near, contains } from "./footprint.js";
+// R26: the contact rules shared by every city's civilian traffic.
+import * as civil from "./civil-contact.js";
 
 let MAP = null;
 try {
@@ -141,6 +151,9 @@ class Bin {
     this.sec = "E";
     this.count = { C: 0, Q: 0, E: 0 };
     this.box = { C: null, Q: null, E: null };
+    // R26: the car being added (id from 1, 0 for none) and its frame.
+    this.car = 0;
+    this.frame = null;
   }
   key() {
     return this.sec === "Q" ? "Qc" : this.sec + (this.fineOn ? "f" : "c");
@@ -153,6 +166,20 @@ class Bin {
       c = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) c.set(col, i * 3);
     g.setAttribute("color", new T.BufferAttribute(c, 3));
+    // R26: car id and car-local (along, across) position, for the springs.
+    const pose = new Float32Array(n * 3);
+    if (this.car) {
+      const f = this.frame,
+        p = g.attributes.position;
+      for (let i = 0; i < n; i++) {
+        const dx = p.getX(i) - f.x,
+          dz = p.getZ(i) - f.z;
+        pose[i * 3] = this.car;
+        pose[i * 3 + 1] = dx * f.c - dz * f.s;
+        pose[i * 3 + 2] = dx * f.s + dz * f.c;
+      }
+    }
+    g.setAttribute("carPose", new T.BufferAttribute(pose, 3));
     this.parts[this.key()].push(g);
     this.count[this.sec] += g.index.count;
     // Section bounds in plan, for the camera distance test.
@@ -338,6 +365,10 @@ export function buildAvenues(scene, mobile = false, map = MAP) {
     ][kind % 3];
     const yb = 0.24,
       yt = yb + K.h;
+    // R26: tag the body's parts with this car (the tyres stay untagged).
+    const id = parked.length + 1;
+    parked.push(civil.addRide({ id, x, z, ry, fx: Math.cos(ry), fz: -Math.sin(ry), half: K.l / 2, hw: K.w / 2, h: yt + K.ch, slot: -1, v: 0 }));
+    tagCar(id);
     S.add(box, P(0, yb + K.h / 2, 0, K.l, K.h, K.w), col);
     // Sloped bonnet front.
     S.add(
@@ -356,12 +387,14 @@ export function buildAvenues(scene, mobile = false, map = MAP) {
       COL.glassDark,
     );
     // Axles (tyre + hub caps).
+    S.car = 0;
     for (const ax of [-K.l / 2 + 0.75, K.l / 2 - 0.75])
       S.add(
         cyl6,
         P(ax, 0.31, 0, 0.31, K.w + 0.04, 0.31, Math.PI / 2),
         COL.tyre,
       );
+    S.car = id;
     fine(true);
     // Lamps and plate as flat faces (a quad each).
     S.add(
@@ -392,8 +425,18 @@ export function buildAvenues(scene, mobile = false, map = MAP) {
       );
     }
     fine(false);
+    S.car = 0;
   }
   const frustumNose = frustum(1, 0.96);
+  // R26: the parked cars (id - 1), and tagging a car's parts in either bin.
+  const parked = [];
+  function tagCar(id, bins = [S]) {
+    const c = parked[id - 1];
+    for (const b of bins) {
+      b.car = id;
+      b.frame = { x: c.x, z: c.z, c: Math.cos(c.ry), s: Math.sin(c.ry) };
+    }
+  }
 
   // Bus shelter: glass back and ends, slim roof, lit advert at one end,
   // bench. Opens towards local +z (the kerb).
@@ -833,7 +876,12 @@ export function buildAvenues(scene, mobile = false, map = MAP) {
           taxi ? 1 : kind,
           taxi ? COL.cars[2] : COL.cars[Math.floor(rnd() * COL.cars.length)],
         );
-        if (taxi) L.add(box, M(cx, 1.48, cz, ry, 0.3, 0.12, 0.5), LIGHT.taxi);
+        if (taxi) {
+          // The roof sign rides with its car.
+          tagCar(parked.length, [L]);
+          L.add(box, M(cx, 1.48, cz, ry, 0.3, 0.12, 0.5), LIGHT.taxi);
+          L.car = 0;
+        }
         take(cx, cz, 2.1);
         carCount++;
       }
@@ -1848,6 +1896,91 @@ export function buildAvenues(scene, mobile = false, map = MAP) {
     };
   }
 
+  // ---- parked cars on their springs (R26) ----------------------------------
+  // Slot i: (car id, dip, roll, pitch) and its squash. Id 0 matches nothing.
+  const RIDE_SLOTS = 8;
+  const rideU = {
+    carRide: { value: Array.from({ length: RIDE_SLOTS }, () => new T.Vector4()) },
+    carSquash: { value: new Float32Array(RIDE_SLOTS) },
+  };
+  for (const m of [lit, glow]) {
+    m.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, rideU);
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          "#include <common>",
+          `#include <common>
+          attribute vec3 carPose;
+          uniform vec4 carRide[${RIDE_SLOTS}];
+          uniform float carSquash[${RIDE_SLOTS}];`,
+        )
+        .replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>
+          if (carPose.x > 0.5)
+            for (int i = 0; i < ${RIDE_SLOTS}; i++)
+              if (abs(carRide[i].x - carPose.x) < 0.5) {
+                float sq = carSquash[i] * smoothstep(0.25, 1.1, transformed.y);
+                transformed.y = transformed.y * (1.0 - sq) + carRide[i].y + carPose.z * carRide[i].z - carPose.y * carRide[i].w;
+              }`,
+        );
+    };
+    m.customProgramCacheKey = () => "paris-avenues-ride";
+  }
+  const slots = new Array(RIDE_SLOTS).fill(null),
+    discs = [],
+    rel = { gap: Infinity },
+    stomps = civil.stompFeed();
+  function wake(c) {
+    if (c.slot >= 0) return true;
+    const i = slots.indexOf(null);
+    if (i < 0) return false;
+    slots[i] = c;
+    c.slot = i;
+    return true;
+  }
+  function ride(dt, dino) {
+    civil.dinoDiscs(dino, discs);
+    const landed = stomps.take();
+    if (!discs.length) for (const c of slots) if (c) c.held = false;
+    if (discs.length)
+      for (const c of parked) {
+        if (Math.abs(c.x - discs[0][0]) + Math.abs(c.z - discs[0][1]) > 26) {
+          c.held = false;
+          continue;
+        }
+        let on = false;
+        for (const d of discs) {
+          if (civil.clearAbove(d[3], 0, c.h)) continue;
+          // Parked: over the tail counts as on it too.
+          const how = civil.relate(d[0] - c.x, d[1] - c.z, d[2], c.fx, c.fz, c.half, c.hw, rel);
+          if (how === civil.HELD || how === civil.TAIL) on = true;
+        }
+        if (on && !c.held && wake(c)) civil.bump(c, 1, c.id % 2 ? 1 : -1);
+        c.held = on && c.slot >= 0;
+      }
+    for (const st of landed)
+      for (const c of parked) {
+        const k = civil.stompStrength(Math.hypot(c.x - st.x, c.z - st.z), st);
+        if (k > 0 && wake(c)) civil.stompHit(c, k, c.id % 2 ? 1 : -1);
+      }
+    for (let i = 0; i < RIDE_SLOTS; i++) {
+      const c = slots[i],
+        u = rideU.carRide.value[i];
+      if (!c) continue;
+      civil.settle(c, dt, 0, c.held);
+      if (civil.atRest(c)) {
+        slots[i] = null;
+        c.slot = -1;
+        u.set(0, 0, 0, 0);
+        rideU.carSquash.value[i] = 0;
+        continue;
+      }
+      u.set(c.id, c.dip, c.tilt, c.pitch);
+      rideU.carSquash.value[i] = c.squash;
+    }
+  }
+
   // ---- meshes --------------------------------------------------------------
   const solid = S.mesh(lit, "paris-avenues-lit");
   const lights = L.mesh(glow, "paris-avenues-lights");
@@ -1884,7 +2017,8 @@ export function buildAvenues(scene, mobile = false, map = MAP) {
         : (a ?? b);
   }
   let shownKey = null;
-  function update(dt, camera) {
+  function update(dt, camera, dino) {
+    if (dt > 0) ride(Math.min(0.1, dt), dino);
     const cx = camera?.position?.x,
       cz = camera?.position?.z;
     const on = new Set();
@@ -1921,6 +2055,7 @@ export function buildAvenues(scene, mobile = false, map = MAP) {
 
   const stats = {
     cars: carCount,
+    parkedRide: parked.length,
     lamps: lampCount,
     crossings: crossings.length,
     edgeSegments: segs.length,
@@ -1931,6 +2066,9 @@ export function buildAvenues(scene, mobile = false, map = MAP) {
       (solid?.userData.coarse ?? 0) + (lights?.userData.coarse ?? 0),
     dressed: dressStats,
   };
-  update.debug = { stats, solid, lights };
+  update.debug = { stats, solid, lights, parked, slots, rideU };
+  update.dispose = stomps.close;
+  // DEV: live tests read the parked cars (held, dip, tilt, squash) here.
+  if (import.meta.env?.DEV && typeof window !== "undefined") window.__parisCars = update.debug;
   return { footprints, update, loops, root, stats };
 }

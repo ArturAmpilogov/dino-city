@@ -30,6 +30,8 @@
 
 import * as T from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+// The contact rules and springs shared by every city's civilian traffic.
+import { GAP, STOP, YIELD, YIELD_V, CLEAR, dinoDiscs, followAccel, forward, addRide, bump, stompHit, settle, stompFeed, stompStrength } from "./civil-contact.js";
 
 // ---- routes ------------------------------------------------------------
 // Road centre lines from london-map.json: Parliament Street and Whitehall (road
@@ -61,15 +63,7 @@ const CRUISE = { bus: 7.6, heritage: 6.8, cab: 8.6 };
 const HIDE_AT = 272;
 // Radius (m) of the sphere a vehicle at a route end must keep out of view.
 const END_SPHERE = 9;
-// Contact rules (m, m/s): the bumper-to-bumper gap kept in a queue, how far
-// short of a blockage a vehicle stops, the most a held vehicle gives
-// backwards in all and how fast, and how far the dinosaur's feet must be
-// above a roof to leave the vehicle free.
-const GAP = 1.5,
-  STOP = 0.4,
-  YIELD = 0.6,
-  YIELD_V = 1.2,
-  CLEAR = 0.6;
+// Contact rules (GAP, STOP, YIELD, YIELD_V, CLEAR) come from civil-contact.js.
 // Obstacle points along a crew vehicle (m ahead of its origin): a sleigh's
 // reaches out over its reindeer team.
 const VAN_REACH = [-2, 1.5],
@@ -1077,7 +1071,7 @@ export function buildTraffic(scene, mobile = false) {
   const newCar = (lane, s) => {
     const kind = pickKind(lane),
       spec = KINDS[kind].spec;
-    return {
+    return addRide({
       kind,
       spec,
       s,
@@ -1091,22 +1085,10 @@ export function buildTraffic(scene, mobile = false) {
       z: 0,
       a: 0,
       d: 0,
-      // Contact: whether held under the dinosaur, and the furthest point
-      // reached, which bounds the total give backwards to YIELD.
-      held: false,
+      // The furthest point reached, which bounds the total give backwards
+      // to YIELD while held. addRide() adds held and the springs.
       reach: s,
-      // Springs (nose pitch, side roll, body dip, with their rates) and the
-      // brake-light flare and tyre spray, 0..1, with the spray's cooldown.
-      pitch: 0,
-      pitchV: 0,
-      tilt: 0,
-      tiltV: 0,
-      dip: 0,
-      dipV: 0,
-      flare: 0,
-      spray: 0,
-      sprayWait: 0,
-    };
+    });
   };
   // Fill the lanes end to end so the bridge is busy from the first frame.
   for (const lane of lanes) {
@@ -1128,7 +1110,9 @@ export function buildTraffic(scene, mobile = false) {
     eu = new T.Euler(),
     pos = new T.Vector3(),
     scl = new T.Vector3(),
-    obstacles = [];
+    obstacles = [],
+    discs = [],
+    stomps = stompFeed();
 
   // Marks the stretches of each lane the obstacles stand in (lane half
   // width 1.4 plus the obstacle's radius), as [from, to, floor]: arc
@@ -1156,21 +1140,9 @@ export function buildTraffic(scene, mobile = false) {
   }
   function gather(dino, vans, pairs) {
     obstacles.length = 0;
-    if (dino?.visible !== false && dino?.position) {
-      const { x, z } = dino.position,
-        a = dino.rotation?.y ?? 0,
-        fx = Math.sin(a),
-        fz = Math.cos(a),
-        // Its feet: once clear above a vehicle's roof, it no longer holds it.
-        y = Math.max(0, dino.position.y ?? 0);
-      // Body, head and tail.
-      obstacles.push(
-        [x, z, 3.8, y],
-        [x + fx * 4.8, z + fz * 4.8, 2.4, y],
-        [x - fx * 5.5, z - fz * 5.5, 2.6, y],
-        [x - fx * 9.5, z - fz * 9.5, 1.6, y],
-      );
-    }
+    // The dinosaur's body, head and tail, with its feet's height over the
+    // road (at 0): once clear above a vehicle's roof, it no longer holds it.
+    for (const [x, z, r, y] of dinoDiscs(dino, discs)) obstacles.push([x, z, r, Math.max(0, y)]);
     // A crew's vehicle; ahead of a sleigh, its reindeer team (to 8.5 m in
     // front). Other crews' vehicles get no nose cushion, which would reach
     // across into the next lane when they stand at an angle.
@@ -1198,40 +1170,7 @@ export function buildTraffic(scene, mobile = false) {
   // The dinosaur steps on a car: it squats, rocks to one side and flares its
   // brake lights, with a puff of spray (a bus, heavier, moves less). The side
   // comes from the car itself, not the shared random stream peers replay.
-  function contact(car) {
-    const k = car.kind === "cab" ? 1 : 0.7;
-    car.dipV -= 0.9 * k;
-    car.tiltV += (car.route % 2 ? 1 : -1) * 0.4 * k;
-    car.pitchV += 0.12 * k;
-    car.flare = 1;
-    if (car.sprayWait <= 0) {
-      car.spray = 0.8;
-      car.sprayWait = 1.6;
-    }
-  }
-  // Damped springs: the nose dips under braking (and lifts a touch pulling
-  // away), a rock dies away, and the body sags while held. Hard braking
-  // flares the brake lights and, from speed, throws spray, at most every
-  // 1.6 s.
-  function springs(car, dt, v0) {
-    const decel = (v0 - car.v) / dt,
-      pitchTo = Math.max(-0.012, Math.min(0.03, decel * 0.0045)),
-      dipTo = car.held ? -0.05 : 0;
-    car.pitchV += ((pitchTo - car.pitch) * 70 - car.pitchV * 10) * dt;
-    car.pitch += car.pitchV * dt;
-    car.tiltV += (-car.tilt * 55 - car.tiltV * 4.5) * dt;
-    car.tilt += car.tiltV * dt;
-    car.dipV += ((dipTo - car.dip) * 80 - car.dipV * 7) * dt;
-    car.dip += car.dipV * dt;
-    car.flare = Math.max(0, car.flare - 1.6 * dt);
-    car.spray = Math.max(0, car.spray - 2.2 * dt);
-    car.sprayWait = Math.max(0, car.sprayWait - dt);
-    if (decel > 2.5) car.flare = Math.max(car.flare, Math.min(1, decel / 6));
-    if (decel > 4.5 && v0 > 3 && car.sprayWait <= 0) {
-      car.spray = 1;
-      car.sprayWait = 1.6;
-    }
-  }
+  const contact = (car) => bump(car, car.kind === "cab" ? 1 : 0.7, car.route % 2 ? 1 : -1);
   function step(lane, dt, camera, hideAt) {
     const cars = lane.cars,
       blocks = lane.blocks,
@@ -1280,24 +1219,16 @@ export function buildTraffic(scene, mobile = false) {
         const back = Math.max(car.half, car.reach - YIELD, follow ? follow.s + follow.half + car.half + GAP : -Infinity);
         if (back < car.s) car.s = Math.max(back, car.s - YIELD_V * dt);
         car.v = 0;
-        springs(car, dt, v0);
+        settle(car, dt, v0, true);
         continue;
       }
       car.held = false;
       // Car following: keep 2.5 m plus 1.1 s, braking progressively, then
       // a firm stop at the limit. Forward only: no backing up in a queue.
-      const want = 2.5 + car.v * 1.1 + (car.v * (car.v - leadV)) / 6,
-        free = 1 - Math.pow(car.v / car.cruise, 4),
-        acc = 1.4 * (free - (want / Math.max(0.2, gap)) ** 2);
-      car.v = Math.max(0, Math.min(car.cruise, car.v + Math.max(-7, acc) * dt));
-      const next = Math.min(car.s + car.v * dt, limit);
-      if (next <= car.s) car.v = 0;
-      else {
-        if (next < car.s + car.v * dt) car.v = (next - car.s) / dt;
-        car.s = next;
-      }
+      car.v = Math.max(0, Math.min(car.cruise, car.v + followAccel(car.v, car.cruise, gap, leadV) * dt));
+      forward(car, limit, dt);
       car.reach = Math.max(car.reach, car.s);
-      springs(car, dt, v0);
+      settle(car, dt, v0, false);
     }
     // Leaving at the far end, only out of sight.
     const last = cars[cars.length - 1];
@@ -1332,6 +1263,15 @@ export function buildTraffic(scene, mobile = false) {
     viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(viewProj);
     gather(dino, vans, pairs);
+    // A landed stomp kicks the vehicles round it (posed last frame), a bus
+    // less than a cab.
+    for (const st of stomps.take())
+      for (const lane of lanes)
+        for (const car of lane.cars) {
+          if (car.px === undefined) continue;
+          const k = stompStrength(Math.hypot((car.px + car.qx) / 2 - st.x, (car.pz + car.qz) / 2 - st.z), st);
+          if (k > 0) stompHit(car, car.kind === "cab" ? k : 0.7 * k, car.route % 2 ? 1 : -1);
+        }
     for (const lane of lanes) lane.blocks.length = 0;
     for (const [x, z, r, floor] of obstacles) block(x, z, r, floor);
     if (dt > 0) for (const lane of lanes) step(lane, dt, camera, hideAt);
@@ -1385,7 +1325,7 @@ export function buildTraffic(scene, mobile = false) {
         eu.set(car.pitch, a, car.tilt, "YXZ");
         qb.setFromEuler(eu);
         pos.set(bx, car.dip, bz);
-        scl.set(1, 1, 1);
+        scl.set(1, 1 - car.squash, 1);
         m4.compose(pos, qb, scl);
         kind.route.array[kind.n] = car.route;
         kind.mesh.setMatrixAt(kind.n++, m4);
@@ -1454,5 +1394,8 @@ export function buildTraffic(scene, mobile = false) {
   update.group = group;
   update.lanes = lanes;
   update.kinds = KINDS;
+  update.dispose = stomps.close;
+  // DEV: live tests read the lanes and their vehicles here.
+  if (import.meta.env?.DEV && typeof window !== "undefined") window.__londonTraffic = update;
   return update;
 }

@@ -22,11 +22,20 @@
 // applied only where a vertex is marked as paint (glass, lights and trim keep
 // their colour). Traffic is visual only and never blocks the game.
 //
-// buildTraffic(scene, mobile) returns { update(dt, time, camera) }.
+// R26: traffic meets the dinosaur by the rules in civil-contact.js. A car
+// brakes progressively for it and stops STOP short, forward only; one it
+// stands on is held (no sliding across lanes) and dips and rocks on its
+// springs, then pulls away once free. Feet clear above the roof (over the
+// road's own height) hold nothing. A landed stomp kicks the cars round it.
+// Queues, the rank and lane changes keep their own spacing rules.
+//
+// buildTraffic(scene, mobile) returns { update(dt, time, camera, dino), cars }.
 
 import * as T from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import * as layout from "./dubai-layout.js";
+// R26: the contact rules shared by every city's civilian traffic.
+import * as civil from "./civil-contact.js";
 
 // ---- the loop ------------------------------------------------------------
 const A = 172,
@@ -790,6 +799,8 @@ export function buildTraffic(scene, mobile = false) {
     rank.push(c);
   }
 
+  for (const c of cars) civil.addRide(c);
+
   // Meshes.
   // Two levels of detail per type plus two wheel meshes. Only cars inside
   // the camera frustum are written to the instance buffers each frame, and
@@ -815,6 +826,9 @@ export function buildTraffic(scene, mobile = false) {
     const max = cars.filter((c) => c.type === k).length;
     const g = mergeGeometries(sp.geo);
     for (const p of sp.geo) p.dispose();
+    // R26: roof height, for the dinosaur's feet clearing it.
+    g.computeBoundingBox();
+    sp.H = g.boundingBox.max.y;
     meshes[k] = inst(g, max, sp.paint, "dubai-traffic-" + k);
     wheelMax += max * 4;
   }
@@ -872,6 +886,8 @@ export function buildTraffic(scene, mobile = false) {
 
   const mat = new T.Matrix4(),
     q = new T.Quaternion(),
+    qb = new T.Quaternion(),
+    eu = new T.Euler(),
     qs = new T.Quaternion(),
     pos = new T.Vector3(),
     scl = new T.Vector3(),
@@ -896,9 +912,43 @@ export function buildTraffic(scene, mobile = false) {
   const groups = new Map();
   let departIn = 6;
 
-  function update(dt, time, camera) {
+  // R26: the dinosaur against each car, from its footprint discs: held
+  // under its feet, or the bumper gap to it ahead (c.room).
+  const discs = [],
+    rel = { gap: Infinity },
+    stomps = civil.stompFeed();
+  function meet(dino) {
+    civil.dinoDiscs(dino, discs);
+    const landed = stomps.take();
+    for (const c of cars) {
+      c.room = Infinity;
+      const was = c.held;
+      c.held = false;
+      if (!discs.length && !landed.length) continue;
+      const sp = SPECS[c.type],
+        p = loopAt(c.s, c.oOut),
+        x = p.x,
+        z = p.z,
+        fx = p.tx * c.dir,
+        fz = p.tz * c.dir,
+        side = c.lane % 2 ? 1 : -1;
+      for (const st of landed) civil.stompHit(c, civil.stompStrength(Math.hypot(st.x - x, st.z - z), st), side);
+      if (!discs.length || Math.abs(discs[0][0] - x) + Math.abs(discs[0][1] - z) > 80) continue;
+      const ground = groundAt(x, z) ?? 0;
+      for (const d of discs) {
+        if (civil.clearAbove(d[3], ground, sp.H)) continue;
+        const how = civil.relate(d[0] - x, d[1] - z, d[2], fx, fz, sp.L / 2, sp.W / 2, rel);
+        if (how === civil.HELD) c.held = true;
+        else if (how === civil.AHEAD && rel.gap < 60) c.room = Math.min(c.room, rel.gap - civil.STOP);
+      }
+      if (c.held && !was) civil.bump(c, c.type === "van" || c.type === "patrol" ? 0.7 : 1, side);
+    }
+  }
+
+  function update(dt, time, camera, dino) {
     dt = Math.min(dt ?? 0, 0.1);
     if (!(dt > 0)) dt = 0;
+    if (dt > 0) meet(dino);
 
     // Rank: release the front taxi into the clockwise outer running lane
     // when the gap is clear, then call the next passing taxi in.
@@ -949,6 +999,7 @@ export function buildTraffic(scene, mobile = false) {
     };
     for (const c of cars) {
       c.allow = Infinity;
+      c.hard = Infinity;
       const cur = laneOf(c);
       join(c.dir * 4 + cur, c);
       const tgt = Math.abs(c.oTarget) < 3.65 ? 0 : Math.abs(c.oTarget) < 7.2 ? 1 : 2;
@@ -964,7 +1015,11 @@ export function buildTraffic(scene, mobile = false) {
           // Queued taxis close up to 1 m so each one can reach its rank slot
           // (slots are RANK_GAP apart, shorter than length + 2.2 m).
           const still = c.mode !== "drive" && lead.mode === "rank" ? 1.0 : 2.2;
-          const gap = ahead(c, lead) - (SPECS[c.type].L + SPECS[lead.type].L) / 2 - still;
+          const bumper = ahead(c, lead) - (SPECS[c.type].L + SPECS[lead.type].L) / 2,
+            gap = bumper - still;
+          // R26: a hard floor of 1 m, bumper to bumper, should the car ahead
+          // stop dead (stepped on).
+          c.hard = Math.min(c.hard, bumper - 1.0);
           allow = Math.min(allow, Math.sqrt(Math.max(0, 2 * 4 * gap)) + Math.min(lead.v, gap));
           if (gap <= 0) allow = 0;
         }
@@ -983,6 +1038,9 @@ export function buildTraffic(scene, mobile = false) {
           }
           if (c.mode === "pullin" && d < 40) c.oTarget = outward(1, LANE[2]);
         }
+        // R26: brake for the dinosaur as for a stopped car ahead.
+        if (c.room < Infinity) allow = Math.min(allow, Math.sqrt(2 * 4 * Math.max(0, c.room)));
+        if (c.held) allow = 0;
         c.allow = Math.min(c.allow, allow);
       }
     }
@@ -1004,11 +1062,17 @@ export function buildTraffic(scene, mobile = false) {
     let loShown = 0;
     for (const c of cars) {
       const sp = SPECS[c.type];
-      const a = c.allow ?? c.cruise;
+      const a = c.allow ?? c.cruise,
+        v0 = c.v;
       c.v = c.v < a ? Math.min(a, c.v + 2.6 * dt) : Math.max(a, c.v - 7 * dt);
-      // Ease across to the target lane over ~20 m of travel.
+      // R26: stepped on, it stops where it stands; it never drives into the
+      // dinosaur ahead (forward only, STOP short).
+      if (c.held) c.v = 0;
+      else if (dt > 0 && c.v * dt > Math.min(c.room, c.hard)) c.v = Math.max(0, Math.min(c.room, c.hard)) / dt;
+      // Ease across to the target lane over ~20 m of travel (not while held).
       const lat = c.oTarget - c.oOut;
-      if (Math.abs(lat) > 0.005) c.oOut += Math.sign(lat) * Math.min(Math.abs(lat), (0.5 + c.v * 0.18) * dt);
+      if (!c.held && Math.abs(lat) > 0.005) c.oOut += Math.sign(lat) * Math.min(Math.abs(lat), (0.5 + c.v * 0.18) * dt);
+      civil.settle(c, dt, v0, c.held);
       let p = loopAt(c.s, c.oOut);
       const step = c.v * dt;
       c.s = (((c.s + (c.dir * step) / p.k) % LOOP) + LOOP) % LOOP;
@@ -1036,9 +1100,12 @@ export function buildTraffic(scene, mobile = false) {
       } else c.lod = 2;
       const lod = c.lod;
       q.setFromAxisAngle(UP, yaw);
-      pos.set(p.x, y, p.z);
-      scl.set(1, 1, 1);
-      mat.compose(pos, q, scl);
+      // R26: the body on its springs (pitch, roll, dip, squash); the wheels
+      // stay on the road.
+      qb.setFromEuler(eu.set(c.pitch, yaw, c.tilt, "YXZ"));
+      pos.set(p.x, y + c.dip, p.z);
+      scl.set(1, 1 - c.squash, 1);
+      mat.compose(pos, qb, scl);
       if (lod >= 2) {
         loSet(c, lod === 2 ? 2 : 1);
         lo.setMatrixAt(c.loBody, mat);
@@ -1086,6 +1153,13 @@ export function buildTraffic(scene, mobile = false) {
   }
 
   update(0, 0, null);
-  return { update };
+  // DEV: live tests read the cars (s, v, held, dip, ...) here.
+  if (import.meta.env?.DEV && typeof window !== "undefined") window.__dubaiTraffic = { cars, update };
+  // QA: a car's position on the loop.
+  const at = (c) => {
+    const p = loopAt(c.s, c.oOut);
+    return { x: p.x, z: p.z };
+  };
+  return { update, cars, specs: SPECS, at, loop: LOOP, dispose: stomps.close };
 }
 const WHITE_COLOR = new T.Color(1, 1, 1);
