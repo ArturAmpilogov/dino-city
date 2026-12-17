@@ -154,6 +154,8 @@ class Bin {
     // R26: the car being added (id from 1, 0 for none) and its frame.
     this.car = 0;
     this.frame = null;
+    // R26 news kiosks: +k tags kiosk k's intact parts, -k its wreck, 0 none.
+    this.news = 0;
   }
   key() {
     return this.sec === "Q" ? "Qc" : this.sec + (this.fineOn ? "f" : "c");
@@ -180,7 +182,15 @@ class Bin {
       }
     }
     g.setAttribute("carPose", new T.BufferAttribute(pose, 3));
+    // Build-time only: mesh() reads it into vertex lists, then drops it.
+    g.setAttribute(
+      "newsTag",
+      new T.BufferAttribute(new Float32Array(n).fill(this.news), 1),
+    );
     this.parts[this.key()].push(g);
+    // A kiosk wreck (R26) sits inside its kiosk's plan and stays out of the
+    // dressing budgets, so the street layout is the same as without it.
+    if (this.news < 0) return;
     this.count[this.sec] += g.index.count;
     // Section bounds in plan, for the camera distance test.
     const p = g.attributes.position;
@@ -208,12 +218,23 @@ class Bin {
     }
     const g = mergeGeometries(parts);
     for (const p of parts) p.dispose();
+    // R26: each news kiosk tag -> its vertex indices in the merged mesh.
+    const news = new Map(),
+      tag = g.attributes.newsTag.array;
+    for (let i = 0; i < tag.length; i++)
+      if (tag[i]) {
+        let l = news.get(tag[i]);
+        if (!l) news.set(tag[i], (l = []));
+        l.push(i);
+      }
+    g.deleteAttribute("newsTag");
     g.computeBoundingSphere();
     const m = new T.Mesh(g, mat);
     m.name = name;
     m.userData.ranges = ranges;
     m.userData.coarse = ranges.Ec[1] - ranges.Cc[0];
     m.userData.full = g.index.count;
+    m.userData.news = news;
     return m;
   }
 }
@@ -482,7 +503,16 @@ export function buildAvenues(scene, mobile = false, map = MAP) {
   }
 
   // Green newspaper kiosk: panelled box, lit press band, domed roof, finial.
+  const newsKiosks = [];
+  // R26: one landing in reach smashes it (game.js kiosk rules: 5 points
+  // once, no section). Its parts carry tag +k in both bins and the wreck -k;
+  // setSmashed collapses one set to a point (no pixels, no extra draw).
+  // The id comes from the position, to 0.1 m: phones and desktops place
+  // different kiosk sets, and a shared kiosk must keep one id on both.
   function kiosk(x, z, ry) {
+    const k = newsKiosks.length + 1,
+      id = `paris-news-kiosk-${Math.round(x * 10)}_${Math.round(z * 10)}`;
+    S.news = L.news = k;
     const P = at(x, z, ry);
     S.add(box, P(0, 1.1, 0, 2.8, 2.2, 2.2), COL.green);
     S.add(box, P(0, 0.08, 0, 3.0, 0.16, 2.4), COL.anthracite);
@@ -496,7 +526,69 @@ export function buildAvenues(scene, mobile = false, map = MAP) {
       S.add(box, P(sx * 1.42, 1.1, 0, 0.06, 2.2, 2.26), COL.greenLight);
     S.add(box, P(0, 0.7, 1.25, 2.4, 0.08, 0.3), COL.green);
     fine(false);
-    footprints.push(prepare(disc(x, z, 1.75, 8), { h: 3.4, kind: "kiosk" }));
+    // The wreck: base plate, panels keeled over, the dome on its side, the
+    // finial and a spill of papers. Hidden until smashed.
+    S.news = L.news = -k;
+    const f = k % 2 ? 1 : -1;
+    S.add(box, P(0, 0.08, 0, 3.0, 0.16, 2.4), COL.anthracite);
+    S.add(
+      box,
+      P(0.2 * f, 0.3, -0.5, 2.7, 0.14, 1.9, 0.12, 0.08 * f),
+      COL.green,
+    );
+    S.add(
+      box,
+      P(-1.1 * f, 0.45, 0.6, 0.14, 0.9, 2.1, 0.5, 0.9 * f),
+      COL.greenLight,
+    );
+    S.add(
+      box,
+      P(1.3 * f, 0.25, 0.9, 2.3, 0.1, 0.9, 0.2, -0.15 * f, 0.4),
+      COL.green,
+    );
+    S.add(
+      box,
+      P(0.4 * f, 0.38, 1.6, 3.1, 0.12, 0.8, 0.3, 0.1, -0.25 * f),
+      COL.green,
+    );
+    S.add(
+      dome,
+      P(-0.7 * f, 0.55, -1.7, 1.3, 0.6, 1.05, 1.3, 0.4 * f),
+      COL.greenLight,
+    );
+    S.add(ball, P(1.6 * f, 0.12, -1.6, 0.12, 0.16, 0.12), COL.brass);
+    for (let i = 0; i < 5; i++)
+      S.add(
+        box,
+        P(
+          -1.4 + i * 0.7,
+          0.03,
+          1.4 + (i % 2) * 0.5,
+          0.42,
+          0.02,
+          0.3,
+          0,
+          0,
+          0.5 * i * f,
+        ),
+        COL.white,
+      );
+    // A strip of the press band, still faintly lit.
+    L.add(
+      box,
+      P(0.9 * f, 0.22, 1.25, 1.4, 0.1, 0.05, 0.2, 0, 0.3 * f),
+      [0.8, 0.58, 0.18],
+    );
+    S.news = L.news = 0;
+    const fp = prepare(disc(x, z, 1.75, 8), {
+      h: 3.4,
+      kind: "kiosk",
+      kioskId: id,
+    });
+    newsKiosks.push({ k, id, x, z, on: false });
+    // game.js syncKiosks contract: visual only, idempotent.
+    fp.setSmashed = (on) => newsShow(k, !!on);
+    footprints.push(fp);
   }
 
   // Morris column: green plinth, lit poster drum, fringed cap, dome.
@@ -1993,6 +2085,57 @@ export function buildAvenues(scene, mobile = false, map = MAP) {
     root.add(m);
   }
 
+  // R26 news kiosks: hide a tag's vertices by collapsing them to one point
+  // under the kiosk (zero-area triangles draw nothing; the meshes cast no
+  // shadow), restore them from a saved copy. Each run of indices uploads as
+  // its own update range.
+  const newsSaved = new Map(); // mesh -> tag -> Float32Array of xyz
+  function newsSet(m, tag, hide, x, z) {
+    const list = m?.userData.news?.get(tag);
+    if (!list) return;
+    const pos = m.geometry.attributes.position,
+      a = pos.array;
+    let per = newsSaved.get(m);
+    if (!per) newsSaved.set(m, (per = new Map()));
+    let keep = per.get(tag);
+    if (!keep) {
+      keep = new Float32Array(list.length * 3);
+      list.forEach((v, j) => keep.set(a.subarray(v * 3, v * 3 + 3), j * 3));
+      per.set(tag, keep);
+    }
+    let from = -1,
+      last = -2;
+    const flush = () => {
+      if (from >= 0) pos.addUpdateRange(from * 3, (last - from + 1) * 3);
+    };
+    list.forEach((v, j) => {
+      if (hide) a.set([x, -2, z], v * 3);
+      else a.set(keep.subarray(j * 3, j * 3 + 3), v * 3);
+      if (v !== last + 1) {
+        flush();
+        from = v;
+      }
+      last = v;
+    });
+    flush();
+    pos.needsUpdate = true;
+  }
+  function newsShow(k, on) {
+    const n = newsKiosks[k - 1];
+    if (!n || n.on === on) return;
+    n.on = on;
+    for (const m of [solid, lights]) {
+      newsSet(m, k, on, n.x, n.z);
+      newsSet(m, -k, !on, n.x, n.z);
+    }
+  }
+  // Every wreck starts hidden.
+  for (const n of newsKiosks)
+    for (const m of [solid, lights]) newsSet(m, -n.k, true, n.x, n.z);
+  // Not uploaded yet: the first upload sends the whole buffer anyway.
+  for (const m of [solid, lights])
+    m?.geometry.attributes.position.clearUpdateRanges();
+
   // Each section by camera distance to its plan bounds: [coarse, fine]. The
   // tower district's coarse part always draws (as before DC41); Chaillot is
   // 300 m from the bridge and the spawn, so it costs nothing there.
@@ -2056,6 +2199,7 @@ export function buildAvenues(scene, mobile = false, map = MAP) {
   const stats = {
     cars: carCount,
     parkedRide: parked.length,
+    newsKiosks: newsKiosks.length,
     lamps: lampCount,
     crossings: crossings.length,
     edgeSegments: segs.length,
@@ -2066,7 +2210,7 @@ export function buildAvenues(scene, mobile = false, map = MAP) {
       (solid?.userData.coarse ?? 0) + (lights?.userData.coarse ?? 0),
     dressed: dressStats,
   };
-  update.debug = { stats, solid, lights, parked, slots, rideU };
+  update.debug = { stats, solid, lights, parked, slots, rideU, newsKiosks };
   update.dispose = stomps.close;
   // DEV: live tests read the parked cars (held, dip, tilt, squash) here.
   if (import.meta.env?.DEV && typeof window !== "undefined") window.__parisCars = update.debug;

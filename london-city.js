@@ -47,47 +47,80 @@ export const MEMORIAL = { x: -251, z: -65, r: 9, h: 25 };
 // stumps after hit 2, below their 4 m floor as rubble); collision height
 // `h` stays, since the game drops the outline itself once smashed.
 export const HALL_ID = "london-hall";
-const HALL_TOP = [27, 27, 22, 3.5];
-const hall = { hits: 0, smashed: false, view: null, foot: null };
-const hallStage = () => (hall.smashed ? 3 : hall.hits);
-function showHall() {
-  if (hall.foot) hall.foot.top = HALL_TOP[hallStage()];
-  try {
-    hall.view?.(hallStage());
-  } catch (error) {
-    console.warn("festival hall", error);
-  }
-}
-function hallFootprint() {
-  const [x0, x1, z0, z1, h] = HERO_BOXES["festival-hall"];
-  hall.foot = prepare([x0, z0, x1, z0, x1, z1, x0, z1], {
-    h,
-    top: HALL_TOP[hallStage()],
-    name: "Royal Festival Hall",
-    kioskId: HALL_ID,
-    // a landmark a stomp breaks (for the minimap and the HUD)
-    smashable: true,
-    setLandmarkHits(n) {
-      const v = Number(n);
-      const hits = Number.isFinite(v) ? Math.min(3, Math.max(0, Math.floor(v))) : 0;
-      if (hits === hall.hits) return;
-      hall.hits = hits;
-      showHall();
+// R26 HALL: County Hall breaks the same way (kioskId "london-county-hall"),
+// on the same footprint the hero box always gave it, so there is still one
+// outline there and nothing else to stomp twice. Its top steps down with the
+// roofs and turret (stage 2) and to the rubble (3).
+export const COUNTY_ID = "london-county-hall";
+// The river's mirror image of County Hall's front (london-river.js): x is
+// its top in metres, y how much of its lit glazing still glows.
+const COUNTY_MIRROR_AT = [
+  [22, 1],
+  [22, 0.55],
+  [15, 0.15],
+  [3, 0],
+];
+export const COUNTY_MIRROR = { value: new T.Vector2(...COUNTY_MIRROR_AT[0]) };
+function stagedLandmark(key, id, name, tops, onStage) {
+  const lm = { hits: 0, smashed: false, view: null, foot: null };
+  const stage = () => (lm.smashed ? 3 : lm.hits);
+  const show = () => {
+    const s = stage();
+    if (lm.foot) lm.foot.top = tops[s];
+    onStage?.(s);
+    try {
+      lm.view?.(s);
+    } catch (error) {
+      console.warn(name, error);
+    }
+  };
+  return {
+    stage,
+    footprint() {
+      const [x0, x1, z0, z1, h] = HERO_BOXES[key];
+      lm.foot = prepare([x0, z0, x1, z0, x1, z1, x0, z1], {
+        h,
+        top: tops[stage()],
+        name,
+        kioskId: id,
+        // a landmark a stomp breaks (for the minimap and the HUD)
+        smashable: true,
+        setLandmarkHits(n) {
+          const v = Number(n);
+          const hits = Number.isFinite(v) ? Math.min(3, Math.max(0, Math.floor(v))) : 0;
+          if (hits === lm.hits) return;
+          lm.hits = hits;
+          show();
+        },
+        setSmashed(on) {
+          if (!!on === lm.smashed) return;
+          lm.smashed = !!on;
+          show();
+        },
+      });
+      return lm.foot;
     },
-    setSmashed(on) {
-      if (!!on === hall.smashed) return;
-      hall.smashed = !!on;
-      showHall();
+    attach(view) {
+      lm.view = typeof view === "function" ? view : null;
+      show();
     },
-  });
-  return hall.foot;
+  };
 }
+const hall = stagedLandmark("festival-hall", HALL_ID, "Royal Festival Hall", [27, 27, 22, 3.5]);
+const county = stagedLandmark("county-hall", COUNTY_ID, "County Hall", [30, 30, 22, 4], (s) =>
+  COUNTY_MIRROR.value.set(...COUNTY_MIRROR_AT[s]),
+);
 /** london-bank.js: the hall's stage view, view(stage 0..3); called at once
  * with the current stage, then on every change. */
 export function attachFestivalHall(view) {
-  hall.view = typeof view === "function" ? view : null;
-  showHall();
+  hall.attach(view);
 }
+/** london-bank.js: County Hall's stage view, as attachFestivalHall. */
+export function attachCountyHall(view) {
+  county.attach(view);
+}
+/** Current County Hall stage, 0 standing .. 3 rubble (tests, other lanes). */
+export const countyHallStage = () => county.stage();
 
 // DC32 PARKS: OpenStreetMap ways and nodes (ODbL, API 0.6 map calls of
 // 2026-12-14), warped by tools/london_map.py's spline, then fitted to the
@@ -1167,8 +1200,10 @@ export function buildLondon(scene, mobile) {
   // Collision: hero boxes, the memorial, the Cenotaph and the kiosks.
   const footprints = [];
   // DC42 BANK: the Festival Hall's box is its one breakable footprint.
+  // R26 HALL: and County Hall's (no plain box is left behind for it).
+  const breakable = { "festival-hall": hall, "county-hall": county };
   for (const [id, [x0, x1, z0, z1, h]] of Object.entries(HERO_BOXES))
-    footprints.push(id === "festival-hall" ? hallFootprint() : prepare([x0, z0, x1, z0, x1, z1, x0, z1], { h }));
+    footprints.push(breakable[id]?.footprint() ?? prepare([x0, z0, x1, z0, x1, z1, x0, z1], { h }));
   const disc = [];
   for (let i = 0; i < 12; i++) {
     const a = (-i / 12) * Math.PI * 2;

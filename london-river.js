@@ -14,6 +14,7 @@
 // Everything is drawn in code: no downloads, no image files.
 
 import * as T from "three";
+import { COUNTY_MIRROR } from "./london-city.js"; // R26 HALL: County Hall's stage in the mirror
 
 // ---- shared numbers (other lanes may import these) ----
 export const RIVER = Object.freeze({
@@ -1283,6 +1284,8 @@ function waterMaterial(mobile, NL, NR) {
     // DC34 EYE: the wheel's centre (y, z) and how much of it is still there
     // to mirror, so the reflection leaves with the runaway wheel.
     uEye: { value: new T.Vector3(EYE.y, EYE.z, 1) },
+    // R26 HALL: County Hall's mirrored front: its top (m) and lit glazing.
+    uCounty: COUNTY_MIRROR,
   });
   return new T.ShaderMaterial({
     uniforms: u,
@@ -1314,6 +1317,7 @@ function waterMaterial(mobile, NL, NR) {
       uniform vec3 uDeep, uSkyLo, uSkyHi, uFoamCol;
       uniform vec4 uL[NL];
       uniform vec3 uEye;
+      uniform vec2 uCounty;
       uniform vec3 uLC[NL];
       uniform vec4 uRip[NR];
       uniform vec4 uDino;
@@ -1397,13 +1401,13 @@ function waterMaterial(mobile, NL, NR) {
         if (o.a < 0.5 && R.x > 0.0 && P.x < 177.0) {
           float t = (177.0 - P.x) / R.x;
           vec3 h = P + R * t;
-          if (h.z > -84.0 && h.z < 28.0 && h.y > 0.0 && h.y < 22.0 && overBank(P, R, EAST) > 0.5) {
+          if (h.z > -84.0 && h.z < 28.0 && h.y > 0.0 && h.y < uCounty.x && overBank(P, R, EAST) > 0.5) {
             vec2 c = vec2(h.z / 3.2, h.y / 3.6);
             vec2 f = abs(fract(c) - 0.5);
             float win = smoothstep(0.26, 0.14, f.x) * smoothstep(0.3, 0.16, f.y) * (0.35 + 0.65 * step(0.45, hash2(floor(c)))) * step(3.0, h.y) * step(h.y, 18.0);
             vec3 stone = h.y > 19.0 ? vec3(0.04, 0.014, 0.012) : vec3(0.13, 0.115, 0.095);
             o = vec4(stone, 0.6);
-            glowOut += win * vec3(0.8, 0.56, 0.28);
+            glowOut += win * uCounty.y * vec3(0.8, 0.56, 0.28);
           }
         }
         // Parliament's river front (x = 54, z 69..218), floodlit stone

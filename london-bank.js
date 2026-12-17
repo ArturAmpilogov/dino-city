@@ -2,7 +2,7 @@ import * as T from "three";
 import { buildSteps } from "./london-steps.js"; // DC36: the bridge-end stairs (STEPS lane)
 import { shadowProxy } from "./shadow-proxy.js";
 import { prepare } from "./footprint.js";
-import { attachFestivalHall } from "./london-city.js"; // DC42: the hall's footprint and stage
+import { attachFestivalHall, attachCountyHall } from "./london-city.js"; // DC42 / R26: the halls' footprints and stages
 
 // LONDON29 BANK: the east bank of the Thames from Westminster Bridge north to
 // the Southbank Centre: County Hall (Ralph Knott, 1911-22) with its river
@@ -1187,7 +1187,10 @@ function ticketArch(B, rand, mobile, signs, [u0, u1], kind) {
 }
 
 // -- County Hall: the whole building -----------------------------------------
-function countyHall(B, rand, mobile, letters) {
+// R26 HALL: part(from, to, fn) records what fn draws as a span shown in
+// stages from..to-1 (the turret, central roof and chimney stacks go at the
+// second landing); called without it, it just draws.
+function countyHall(B, rand, mobile, letters, part = (from, to, fn) => fn()) {
   // West front wings: shopfronts and the sitting ledge on the river side;
   // the south wing ends in the ticket office bay.
   const west = frame(FRONT, 0, -1, 0);
@@ -1232,7 +1235,7 @@ function countyHall(B, rand, mobile, letters) {
   crescent(B, rand, mobile, letters);
   const cz0 = PAV_N[0] + 1,
     cz1 = PAV_S[1] - 1;
-  hipRoof(B, CX + CR - 2, BACK - 12, cz0, cz1, PARAPET - 0.3, RIDGE, TILE_DK);
+  part(0, 2, () => hipRoof(B, CX + CR - 2, BACK - 12, cz0, cz1, PARAPET - 0.3, RIDGE, TILE_DK));
   // close the crescent's roof ends against the pavilions with gable walls
   for (const s of [-1, 1]) {
     const a = s * CTH,
@@ -1241,17 +1244,224 @@ function countyHall(B, rand, mobile, letters) {
   }
   pavilion(B, PAV_S[0], PAV_S[1], rand, mobile);
   pavilion(B, PAV_N[0], PAV_N[1], rand, mobile);
-  turret(B, mobile);
+  part(0, 2, () => turret(B, mobile));
   // Chimney stacks in rows along the ranges (two rows seen from the river).
+  part(0, 2, () => {
+    for (const [x, z, y1] of COUNTY_STACKS) chimney(B, x, z, MANSARD_TOP - 1, y1);
+  });
+}
+// The stacks on the ranges, [x, z, top] (the wreck leaves their stumps).
+const COUNTY_STACKS = (() => {
+  const out = [];
   for (let z = SOUTH - 4; z > NORTH + 3; z -= 9.5) {
     if (z < PAV_S[1] + 2 && z > PAV_N[0] - 2) continue;
     if (z > ARCH_S[0] - 1 || z < ARCH_N[1] + 1) continue; // the end bays have their own stacks
-    chimney(B, FRONT + 12, z, MANSARD_TOP - 1, 33.5);
+    out.push([FRONT + 12, z, 33.5]);
   }
-  for (let x = FRONT + 26; x < BACK - 4; x += 17) {
-    chimney(B, x, SOUTH - 9, MANSARD_TOP - 1, 33);
-    chimney(B, x, NORTH + 9, MANSARD_TOP - 1, 33);
-  }
+  for (let x = FRONT + 26; x < BACK - 4; x += 17) out.push([x, SOUTH - 9, 33], [x, NORTH + 9, 33]);
+  return out;
+})();
+
+// R26 HALL: County Hall breaks in three landings (kioskId
+// "london-county-hall", footprint and stage from london-city.js, see
+// attachCountyHall), the Festival Hall's way: every part is a vertex span
+// with the stages it shows in, so a stage only moves vertices (no extra
+// draws, nothing rebuilt). 1: cracked and scorched fronts, a hole in the
+// north wing's roof, stone and glass at the foot. 2: the turret, the central
+// roof and the stacks are down (their stumps, timbers and copper on the
+// roofs). 3: a low heap inside the footprint with a few wall stumps. All of
+// it stays inside x FRONT..BACK, z NORTH..SOUTH, apart from stones lying
+// against the river front, so the Eye's walk and boarding stay clear.
+const COUNTY_C = [(FRONT + BACK) / 2, (NORTH + SOUTH) / 2];
+function countyHallDamage(B, mobile, piece) {
+  const r = rng(1933),
+    s = B.stone,
+    CRACK_C = hex(0x24211e),
+    SCORCH_C = hex(0x2b2723),
+    STONES = [PORTLAND, PORTLAND_DK, PORTLAND_SH, GRANITE];
+  const west = frame(FRONT, 0, -1, 0), // u = z
+    north = frame(0, NORTH, 0, -1), // u = -x
+    south = frame(0, SOUTH, 0, 1); // u = x
+  // a jagged dark line wandering down a wall plane
+  const crack = (f, u, y, d, n, spread = 0.6) => {
+    let pu = u,
+      py = y;
+    for (let k = 0; k < n; k++) {
+      const qu = pu + (r() - 0.5) * 2 * spread,
+        qy = py - 0.45 - r() * 0.7;
+      limb(s, fp(f, pu, py, d), fp(f, qu, qy, d), 0.09 - k * 0.004, 0.08 - k * 0.004, CRACK_C, 3);
+      if (!mobile && r() < 0.3) limb(s, fp(f, qu, qy, d), fp(f, qu + (r() - 0.5) * 1.8, qy - 0.6 - r() * 0.7, d), 0.05, 0.035, CRACK_C, 3);
+      pu = qu;
+      py = qy;
+    }
+  };
+  const scorch = (f, u, y, d, w, h) => fquad(s, f, u - w / 2, u + w / 2, y, y + h, d, tint(SCORCH_C, 0.8 + r() * 0.3));
+  const chunk = (x, y, z, size, col) => {
+    const sx = size * (0.6 + r() * 0.8),
+      sy = size * (0.35 + r() * 0.4),
+      sz = size * (0.6 + r() * 0.8);
+    box(s, x, y + sy * 0.4, z, sx, sy, sz, tint(col ?? STONES[(r() * STONES.length) | 0], 0.72 + r() * 0.3), r() * Math.PI, (r() - 0.5) * 0.7, (r() - 0.5) * 0.7);
+  };
+  const strew = (xa, xb, za, zb, y, n, size) => {
+    for (let k = 0; k < n; k++) chunk(xa + r() * (xb - xa), y, za + r() * (zb - za), size * (0.5 + r() * 0.7));
+  };
+  const shards = (xa, xb, za, zb, y, n) => {
+    for (let k = 0; k < n; k++) box(B.glass, xa + r() * (xb - xa), y + 0.03, za + r() * (zb - za), 0.3 + r() * 0.6, 0.03, 0.2 + r() * 0.5, GLASS_DK, r() * Math.PI);
+  };
+  const sheet = (x, y, z, w, d, col) =>
+    box(B.roof, x, y, z, w, 0.18, d, tint(col, 0.65 + r() * 0.3), r() * Math.PI, (r() - 0.5) * 0.7, (r() - 0.5) * 0.7);
+  const timber = (x, y, z) => limb(s, [x, y, z], [x + (r() - 0.5) * 3, y + 1 + r() * 2.2, z + (r() - 0.5) * 3], 0.12, 0.1, hex(0x3a2c22), 4);
+  // the wing fronts between the end bays, the pavilions and the crescent
+  const fronts = [
+    [ARCH_N[1] + 1, PAV_N[0] - 1],
+    [PAV_S[1] + 1, ARCH_S[0] - 1],
+  ];
+  const onFront = () => {
+    const [a, b] = fronts[(r() * 2) | 0];
+    return a + r() * (b - a);
+  };
+  const D = 0.7; // out past the window reveals and rustication
+
+  // ---- first landing: cracked, scorched, a hole in the north roof ----------
+  piece(1, 3, () => {
+    for (let k = 0; k < (mobile ? 4 : 8); k++) crack(west, onFront(), 9 + r() * 9, D, mobile ? 6 : 9);
+    for (let k = 0; k < (mobile ? 2 : 4); k++) crack(north, -BACK + 6 + r() * (BACK - FRONT - 12), 8 + r() * 10, D, mobile ? 5 : 8);
+    for (let k = 0; k < (mobile ? 1 : 3); k++) crack(south, FRONT + 6 + r() * (BACK - FRONT - 12), 8 + r() * 10, D, mobile ? 5 : 8);
+    for (let k = 0; k < (mobile ? 3 : 6); k++) scorch(west, onFront(), 11 + r() * 6, D + 0.02, 2 + r() * 3, 2 + r() * 3);
+    // the north wing's roof broken through next to the Eye: a dark hole
+    // ringed by lifted slates, a split stack's stones beside it
+    box(B.roof, FRONT + 9, MANSARD_TOP + 0.04, NORTH + 9, 6, 0.08, 5, tint(IRON, 0.8), 0.2);
+    for (let k = 0; k < (mobile ? 6 : 12); k++) {
+      const a = r() * Math.PI * 2;
+      sheet(FRONT + 9 + Math.cos(a) * 3.6, MANSARD_TOP + 0.25, NORTH + 9 + Math.sin(a) * 3.1, 1.2 + r(), 0.8 + r() * 0.6, TILE);
+    }
+    strew(FRONT + 4, FRONT + 14, NORTH + 3, NORTH + 15, MANSARD_TOP, mobile ? 4 : 8, 0.9);
+    // stone and glass fallen against the river front and the north end
+    strew(FRONT - 1.6, FRONT - 0.2, NORTH + 2, SOUTH - 2, 0, mobile ? 8 : 16, 0.8);
+    strew(FRONT + 2, BACK - 2, NORTH - 1.4, NORTH - 0.2, 0, mobile ? 4 : 8, 0.8);
+    shards(FRONT - 1.8, FRONT - 0.2, NORTH + 2, SOUTH - 2, 0.02, mobile ? 10 : 30);
+  });
+  // ---- second landing: turret, central roof and stacks down ----------------
+  piece(2, 3, () => {
+    const top = PARAPET - 0.3, // the central block's flat top under its roof
+      x0 = CX + CR + 6.4,
+      x1 = BACK - 12,
+      z0 = PAV_N[0] + 1,
+      z1 = PAV_S[1] - 1,
+      tx = CX + CR + 15;
+    // jagged wall stubs round the opened block, timbers out of them
+    const stub = (xa, za, xb, zb) => {
+      const len = Math.hypot(xb - xa, zb - za),
+        n = Math.max(1, Math.round(len / 3.4));
+      for (let k = 0; k < n; k++) {
+        if (r() < 0.25) continue;
+        const t = (k + 0.5) / n,
+          h = 0.8 + r() * 3.6,
+          x = xa + (xb - xa) * t,
+          z = za + (zb - za) * t;
+        box(s, x, top + h / 2, z, Math.abs(xb - xa) > 1 ? len / n - 0.2 : 0.7, h, Math.abs(zb - za) > 1 ? len / n - 0.2 : 0.7, tint(PORTLAND, 0.82 + r() * 0.15), 0, (r() - 0.5) * 0.12, (r() - 0.5) * 0.12);
+        if (!mobile && r() < 0.5) timber(x, top + h, z);
+      }
+    };
+    stub(x0, z0, x1, z0);
+    stub(x0, z1, x1, z1);
+    stub(x1, z0, x1, z1);
+    // the turret's broken shaft, its lantern and dome thrown on the roof
+    box(s, tx, top + 2.2, CZ, 5.2, 4.4, 5.2, COPPER_DK, 0, 0.05, -0.08);
+    box(s, tx + 2, top + 5, CZ + 1.2, 3.6, 1.6, 2.8, tint(COPPER, 0.85), 0.5, 0.3, 0.6);
+    box(s, tx + 9, top + 1.2, CZ - 7, 4.2, 2.2, 4.2, COPPER, 0.9, 0.5, 0.25);
+    M.compose(V.set(tx + 14, top + 1.3, CZ + 6), Q.setFromEuler(E.set(1.1, 0.4, 0.3)), S.set(1.9, 2.6, 1.9));
+    s.geo(DOME, M, COPPER);
+    // the fallen roof: tiles, timbers and stone on the block's top
+    for (let k = 0; k < (mobile ? 8 : 16); k++) sheet(x0 + 2 + r() * (x1 - x0 - 4), top + 0.3 + r() * 0.8, z0 + 2 + r() * (z1 - z0 - 4), 3 + r() * 4, 2 + r() * 3, k % 3 ? TILE_DK : COPPER);
+    if (!mobile) for (let k = 0; k < 18; k++) timber(x0 + 2 + r() * (x1 - x0 - 4), top, z0 + 2 + r() * (z1 - z0 - 4));
+    strew(x0 + 1, x1 - 1, z0 + 1, z1 - 1, top, mobile ? 14 : 30, 2.0);
+    // the stacks' stumps and their bricks on the mansards
+    for (const [x, z] of COUNTY_STACKS) {
+      const h = 0.8 + r() * 2.2;
+      box(s, x, MANSARD_TOP - 1 + (1 + h) / 2, z, 1.4, 1 + h, 2.2, tint(PORTLAND_DK, 0.9), 0, (r() - 0.5) * 0.15, (r() - 0.5) * 0.15);
+      strew(x - 2, x + 2, z - 2, z + 2, MANSARD_TOP, mobile ? 1 : 3, 0.8);
+    }
+    // the north wing's roof caved in wider
+    box(B.roof, FRONT + 9, MANSARD_TOP + 0.06, NORTH + 22, 7, 0.08, 9, tint(IRON, 0.7), -0.15);
+    if (!mobile) for (let k = 0; k < 8; k++) timber(FRONT + 6 + r() * 6, MANSARD_TOP, NORTH + 18 + r() * 8);
+    // more cracks, and heaps of stone against the river front
+    for (let k = 0; k < (mobile ? 3 : 6); k++) crack(west, onFront(), 17 + r() * 3, D + 0.01, mobile ? 8 : 12, 0.8);
+    for (let k = 0; k < (mobile ? 3 : 5); k++) {
+      const z = onFront();
+      strew(FRONT - 1.1, FRONT - 0.3, z - 3, z + 3, 0, mobile ? 3 : 6, 1.0);
+    }
+    shards(FRONT - 1.8, FRONT - 0.2, NORTH + 2, SOUTH - 2, 0.02, mobile ? 10 : 24);
+  });
+  // ---- rubble: a low heap of Portland stone, slate, copper and glass ------
+  piece(3, 9, () => {
+    const x0 = FRONT,
+      x1 = BACK,
+      z0 = NORTH,
+      z1 = SOUTH,
+      [cx, cz] = COUNTY_C,
+      DUST = hex(0x8a8376),
+      beds = [];
+    for (let k = 0; k < 4; k++) {
+      const f = 0.95 - 0.2 * k,
+        bed = {
+          x: cx + (k ? (r() - 0.5) * 8 : 0),
+          z: cz + (k ? (r() - 0.5) * 10 : 0),
+          w: (x1 - x0 - 3) * f,
+          d: (z1 - z0 - 3) * f,
+          a: k ? (r() - 0.5) * 0.24 : 0,
+          top: 0.75 + 0.75 * k,
+        };
+      beds.push(bed);
+      box(s, bed.x, bed.top - 0.45, bed.z, bed.w, 0.9, bed.d, tint(DUST, 0.82 + 0.07 * k), bed.a);
+    }
+    const bedTop = (x, z) => {
+      for (let k = beds.length - 1; k >= 0; k--) {
+        const b = beds[k],
+          c = Math.cos(b.a),
+          sn = Math.sin(b.a),
+          lx = (x - b.x) * c - (z - b.z) * sn,
+          lz = (x - b.x) * sn + (z - b.z) * c;
+        if (Math.abs(lx) < b.w / 2 && Math.abs(lz) < b.d / 2) return b.top;
+      }
+      return 0;
+    };
+    const n = mobile ? 110 : 240;
+    for (let k = 0; k < n; k++) {
+      const size = 1.2 + r() * 3.0,
+        m = 0.9 + size * 0.75,
+        x = x0 + m + ((r() + r()) / 2) * (x1 - x0 - 2 * m),
+        z = z0 + m + ((r() + r()) / 2) * (z1 - z0 - 2 * m);
+      chunk(x, Math.max(0, bedTop(x, z) - size * 0.25), z, size);
+    }
+    for (let k = 0; k < (mobile ? 8 : 16); k++) {
+      const x = x0 + 6 + r() * (x1 - x0 - 12),
+        z = z0 + 6 + r() * (z1 - z0 - 12);
+      sheet(x, bedTop(x, z) + 0.25, z, 3 + r() * 4, 2 + r() * 2.5, k % 2 ? TILE_DK : COPPER);
+    }
+    // the turret's dome on the heap, slabs pitched on it
+    M.compose(V.set(cx - 6, bedTop(cx - 6, CZ) + 0.9, CZ), Q.setFromEuler(E.set(1.3, 0.2, 0.5)), S.set(1.9, 2.6, 1.9));
+    s.geo(DOME, M, COPPER);
+    box(s, cx + 8, bedTop(cx + 8, cz + 18) + 0.9, cz + 18, 12, 0.55, 7, PORTLAND_DK, 0.4, 0.05, 0.3);
+    box(s, cx - 12, bedTop(cx - 12, cz - 26) + 0.8, cz - 26, 10, 0.5, 8, PORTLAND, -0.7, 0.26, -0.1);
+    // stumps of the river front and the corners, rusticated stone
+    for (let z = z0 + 3; z < z1 - 2; z += 5.4)
+      if (r() < 0.45) box(s, x0 + 0.6, 0.8 + r() * 1.2, z, 1.2, 1.6 + r() * 2.4, 3.6 + r() * 1.5, tint(PORTLAND, 0.8 + r() * 0.15), 0, 0, (r() - 0.5) * 0.15);
+    for (const [x, z] of [
+      [x0 + 1.2, z0 + 1.2],
+      [x1 - 1.2, z0 + 1.2],
+      [x0 + 1.2, z1 - 1.2],
+      [x1 - 1.2, z1 - 1.2],
+    ])
+      box(s, x, 1.6, z, 2.4, 3.2, 2.4, tint(PORTLAND_DK, 0.85), r() * 0.2);
+    shards(x0 + 1, x1 - 1, z0 + 1, z1 - 1, 0.2, mobile ? 24 : 70);
+    if (!mobile)
+      for (let k = 0; k < 36; k++) {
+        const x = x0 + 3 + r() * (x1 - x0 - 6),
+          z = z0 + 3 + r() * (z1 - z0 - 6);
+        limb(s, [x, bedTop(x, z), z], [x + (r() - 0.5) * 3, bedTop(x, z) + 0.3 + r() * 1.4, z + (r() - 0.5) * 3], 0.06, 0.06, IRON, 3);
+      }
+  });
 }
 
 // -- Queen's Walk -------------------------------------------------------------
@@ -2322,9 +2532,12 @@ const DOME = (() => {
 // building's box, under the texture (it multiplies the stone's albedo, so
 // courses, joints and shadows still read). No extra draws.
 const WASH = { value: 0 };
+// R26 HALL: the uplights fail with the building (1 standing, 0 rubble).
+const WASH_ON = { value: 1 };
 function washCountyHall(material) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uWashT = WASH;
+    shader.uniforms.uWashOn = WASH_ON;
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vWashW;\nvarying vec3 vWashN;")
       .replace(
@@ -2332,7 +2545,7 @@ function washCountyHall(material) {
         "#include <project_vertex>\n  vWashW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n  vWashN = normalize(mat3(modelMatrix) * objectNormal);",
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform float uWashT;\nvarying vec3 vWashW;\nvarying vec3 vWashN;")
+      .replace("#include <common>", "#include <common>\nuniform float uWashT;\nuniform float uWashOn;\nvarying vec3 vWashW;\nvarying vec3 vWashN;")
       .replace(
         "#include <emissivemap_fragment>",
         /* glsl */ `#include <emissivemap_fragment>
@@ -2347,7 +2560,7 @@ function washCountyHall(material) {
     float phase = 0.5 + 0.5 * sin(uWashT * 0.35 + w.z * 0.03 - w.x * 0.02);
     // DC36: warm white uplight (the owner found the old green/cyan wash garish)
     vec3 wash = mix(vec3(1.0, 0.78, 0.52), vec3(1.0, 0.86, 0.66), phase);
-    float m = inBox * low * side * mix(1.0, pool, smoothstep(0.5, 4.0, w.y));
+    float m = uWashOn * inBox * low * side * mix(1.0, pool, smoothstep(0.5, 4.0, w.y));
     totalEmissiveRadiance += wash * diffuseColor.rgb * m * 0.16;
   }`,
       );
@@ -2496,19 +2709,28 @@ function kioskFootprints(kiosks, show) {
     );
   });
 }
-function shadowMassing(kiosks = [], hallPieces = []) {
+function shadowMassing(kiosks = [], hallPieces = [], countyPieces = []) {
   const g = new T.BufferGeometry(),
     acc = new Acc(1);
   const b = (x0, x1, z0, z1, y1, y0 = 0) => box(acc, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, x1 - x0, y1 - y0, z1 - z0, [1, 1, 1]);
+  // R26 HALL: County Hall casts its wings and pavilions until the rubble,
+  // the central roof and turret until hit 2, then the roofless block.
+  let v0 = acc.count;
   b(FRONT, BACK, PAV_S[1], SOUTH, MANSARD_TOP - 2);
   b(FRONT, BACK, NORTH, PAV_N[0], MANSARD_TOP - 2);
   b(FRONT - 1.2, FRONT + 14, PAV_S[0], PAV_S[1], 30);
   b(FRONT - 1.2, FRONT + 14, PAV_N[0], PAV_N[1], 30);
+  countyPieces.push({ r: { shadow: [v0, acc.count] }, from: 0, to: 3 });
+  v0 = acc.count;
   b(CX + CR + 1, BACK - 12, PAV_N[1], PAV_S[0], RIDGE - 3);
   b(CX + CR + 13, CX + CR + 17, CZ - 2, CZ + 2, 50);
+  countyPieces.push({ r: { shadow: [v0, acc.count] }, from: 0, to: 2 });
+  v0 = acc.count;
+  b(CX + CR + 1, BACK - 12, PAV_N[1], PAV_S[0], PARAPET);
+  countyPieces.push({ r: { shadow: [v0, acc.count] }, from: 2, to: 3 });
   // DC42: the Festival Hall casts in two parts: the foyers, north and east
   // blocks until the rubble, the auditorium and stage box until hit 2.
-  let v0 = acc.count;
+  v0 = acc.count;
   b(RFH.x0, 238, RFH.z0 + 3, RFH.z1, 15.8);
   b(RFH.x0, RFH.x1, RFH.z0, RFH.z0 + 3, 19.3);
   b(238, RFH.x1, RFH.z0, RFH.z1, 19.3);
@@ -2545,7 +2767,25 @@ export function buildBank(scene, mobile = false) {
   const rand = rng(1922),
     B = makeBuckets(),
     letters = {};
-  countyHall(B, rand, mobile, letters);
+  // R26 HALL: County Hall as staged spans. Inner parts (turret, central
+  // roof, stacks) are recorded inside the whole building's span, so they
+  // must be applied after it: the order of countyParts is whole, lights,
+  // inner, damage. Lit glazing and lamps fail at the second landing.
+  const countyInner = [],
+    countyDamage = [];
+  const spanned = (list) => (from, to, fn) => {
+    const m = hallMark(B);
+    fn();
+    const span = hallSpan(B, m);
+    if (Object.keys(span).length) list.push({ r: span, from, to });
+  };
+  const countyMark = hallMark(B);
+  countyHall(B, rand, mobile, letters, spanned(countyInner));
+  const { light: cLight, bulbs: cBulbs, ...cRest } = hallSpan(B, countyMark);
+  countyHallDamage(B, mobile, spanned(countyDamage));
+  const countyParts = [{ r: cRest, from: 0, to: 3 }];
+  if (cLight || cBulbs) countyParts.push({ r: { ...(cLight && { light: cLight }), ...(cBulbs && { bulbs: cBulbs }) }, from: 0, to: 2 });
+  countyParts.push(...countyInner, ...countyDamage);
   walkPaving(B);
   // DC36: the bridge-end stairs down to the walk (london-steps.js, STEPS lane)
   try {
@@ -2670,7 +2910,8 @@ export function buildBank(scene, mobile = false) {
     built.hallSign = g;
     hallSigns = hall.signs.map((sg, i) => ({ r: { hallSign: [i * 4, i * 4 + 4] }, from: 0, to: sg.until }));
   }
-  const shadow = shadowMassing(kiosks, hall.pieces);
+  const countyShadow = [];
+  const shadow = shadowMassing(kiosks, hall.pieces, countyShadow);
   group.add(shadow);
   built.shadow = shadow.geometry;
   const show = rangeShower(built),
@@ -2689,14 +2930,32 @@ export function buildBank(scene, mobile = false) {
   setHallStage(0);
   attachFestivalHall(setHallStage);
   group.userData.hallStage = () => hallStage;
+  // R26 HALL: County Hall's stage the same way; its lettering and the end
+  // bays' signs go with the building, its floodlights fade with it.
+  const countySigns = group.children.filter((m) => m.name === "bank-letters" || m.name === "bank-arch-sign");
+  countyParts.push(...countyShadow);
+  let countyStage = -1;
+  const setCountyStage = (stage) => {
+    stage = Number.isFinite(stage) ? Math.min(3, Math.max(0, Math.round(stage))) : 0;
+    if (stage === countyStage) return;
+    countyStage = stage;
+    for (const pc of countyParts) show(pc.r, stage >= pc.from && stage < pc.to, COUNTY_C[0], COUNTY_C[1]);
+    for (const m of countySigns) m.visible = stage < 3;
+    WASH_ON.value = [1, 1, 0.5, 0][stage];
+  };
+  setCountyStage(0);
+  attachCountyHall(setCountyStage);
+  group.userData.countyStage = () => countyStage;
+  group.userData.countyParts = countyParts;
   group.updateMatrixWorld(true);
   stats.total = Object.values(stats).reduce((a, b) => a + b, 0);
   group.userData.indices = stats;
   scene.add(group);
   return {
     group,
-    // County Hall collides through london-city.js's hero boxes, the
-    // Festival Hall through its breakable footprint there ("london-hall").
+    // County Hall ("london-county-hall") and the Festival Hall
+    // ("london-hall") collide through their breakable footprints in
+    // london-city.js.
     // DC38: the market chalets block until smashed; SIM drives that through
     // each footprint's kioskId and setSmashed(boolean).
     footprints,

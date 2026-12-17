@@ -255,6 +255,9 @@ const towerDown = (s) => towerHitsOf(s) >= SECTION_HITS;
 const LANDMARKS = {
   "yerevan-tree": { building: false },
   "london-hall": { building: true },
+  // R26 HALL: County Hall by the Eye, three landings and a fall like the
+  // Festival Hall (london-city.js; its one footprint is the old hero box).
+  "london-county-hall": { building: true },
   // DC46 SIM: the Burj takes three landings like the Hall (dubai-heroes.js).
   "dubai-burj": { building: true },
 };
@@ -272,6 +275,9 @@ const isKioskId = (id) =>
   !isTreeId(id) &&
   (/^paris-market-(upper-)?\d+$/.test(id) ||
     /^[fb]\d+$/.test(id) ||
+    id.startsWith("paris-news-kiosk-") ||
+    id.startsWith("yerevan-hut-") ||
+    id.startsWith("yerevan-kiosk-") ||
     id.startsWith("dubai-kiosk-"));
 const LANDMARK_IDS = Object.keys(LANDMARKS);
 const isLandmark = (b) => !!b.kioskId && Object.hasOwn(LANDMARKS, b.kioskId);

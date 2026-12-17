@@ -1702,7 +1702,7 @@ function resetRiverMap() {
 // goals (the Hall, the Burj, the Eiffel feet). Kiosks, market stalls, the
 // carousel and trees score points or nothing, so they draw grey and never
 // become the smash pin.
-const BREAKABLE_FIXED = new Set(["london-hall", "dubai-burj"]);
+const BREAKABLE_FIXED = new Set(["london-hall", "london-county-hall", "dubai-burj"]);
 const PARIS_BREAKABLE = map === "paris" ? ["paris-eiffel-"] : [];
 const isTowerFixed = (b) => map === "paris" && typeof b?.kioskId === "string" && b.kioskId.startsWith("paris-eiffel-");
 const isBreakableFixed = (b) => {
